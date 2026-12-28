@@ -33,24 +33,22 @@ This file is the single source of truth for the work. It is written so that you,
 | First consumers | MFA-3D-Splitter, VolumetricCloud, CrazyTankGame, Watermill. Watermill comes last, after its game is wrapped up. |
 | Order | Unify the core first. Watermill's game wrap-up and tool harvesting come after it (WP9–WP11). |
 | Permissions | Claude may build, commit and push on `unified-engine` branches. |
+| Namespace | `mfa`, as in the base. Each project renames `MFA::` → `mfa::` when it's migrated. There is no `MFA` alias. |
+| Language standard | **C++23.** Logging and string formatting move to `std::format` / `std::print` with `"{}"` syntax. The printf-style `MFA_LOG_*("%d")` macros and `MFA_STRING*` go away. |
+| `shared/` | Becomes the `mfa::shared` engine module. |
+| Submodule path in projects | `engine/`. |
 
-## Open questions (need an answer before the package that depends on them)
+## Toolchain prerequisite (needed before WP3)
 
-1. **Namespace (blocks WP1).** Splitter and MFA_Engine_V.2.0.0 renamed `MFA` → `mfa`; every other copy still uses `MFA`.
-   - *Recommendation:* keep `mfa`, because the base already uses it, and rename `MFA::` → `mfa::` in each project during its migration. It's mechanical.
-   - Why not a compatibility alias: `namespace MFA = mfa;` would also work, but it breaks any project code that opens `namespace MFA { ... }` itself.
-2. **Logging API (blocks WP3).** The engine uses printf-style `MFA_LOG_*("%d")`. CrazyTankGame has an uncommitted rewrite to `std::format` (`"{}"`).
-   - **None of the compilers on the Linux machine support `std::format`:** g++ 11 and 12, and clang 14. It needs GCC 13+, a recent MSVC, or clang with a new libstdc++/libc++.
-   - Options:
-     - **(a)** Stay printf-style and fix the buffer bugs.
-     - **(b)** Switch to `std::format` and require GCC 13+.
-     - **(c)** Use the {fmt} library, which has the same syntax and works on every compiler here.
-   - *Recommendation:* (c), or (a) for now.
-3. **Is `shared/` part of the engine? (blocks WP1).**
-   - Splitter's `shared/` is a superset of Watermill's: it adds BlinnPhongPipeline and MeshUtils. It holds scene framebuffers, render passes, grid and shape generators, which are generic.
-   - *Recommendation:* make it the `mfa::shared` module.
-4. **Submodule path in projects (blocks WP6).** Either `engine/`, which keeps every project's current `engine/<module>` paths, or `submodules/mfa_engine/`.
-   - *Recommendation:* `engine/`, so that old include paths and muscle memory still work.
+C++23 `std::format` needs GCC 13+, and `std::print` needs GCC 14+ (or clang 18+ with libc++ 18, or MSVC 2022 17.7+). The Linux machine (Linux Mint 21.3, based on Ubuntu 22.04) has only g++ 11 and 12 and clang 14. Its repositories have nothing newer, and installing needs `sudo`, which only the user can run:
+
+```bash
+sudo add-apt-repository ppa:ubuntu-toolchain-r/test
+sudo apt update && sudo apt install g++-14
+# then configure with:  -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_C_COMPILER=gcc-14
+```
+
+WP1 doesn't need it: CMake builds C++23 (`-std=c++2b`) with g++-12 as long as no code uses `<format>` or `<print>`. WP3 introduces those, so it needs g++-14.
 
 ## Inventory (surveyed 2026-12-28; don't redo it)
 
@@ -120,7 +118,7 @@ MFA_EngineTemplate/
     time_system/         -> mfa::time
     entity_system/       -> mfa::entity
     asset_system/ importer/ render_system/ -> mfa::render  (Vulkan, SDL2, ImGui)
-    shared/              -> mfa::shared      (if Open question 3 is accepted)
+    shared/              -> mfa::shared
     gizmos/              -> mfa::gizmos      (WP4)
     physics_2d/          -> mfa::physics2d   (WP4)
     webview/             -> mfa::webview     (litehtml)
@@ -147,12 +145,12 @@ target_link_libraries(MyGame PRIVATE mfa::render mfa::physics2d mfa::gizmos)
 | WP | Title | Depends on | Status | Parallel-safe with |
 |---|---|---|---|---|
 | WP0 | Inventory and this plan | — | **done** | — |
-| WP1 | Engine skeleton in this repo, from Splitter | Open questions 1 and 3 | todo | — |
+| WP1 | Engine skeleton in this repo, from Splitter | — | todo | — |
 | WP2 | Structure docs (README, `docs/STRUCTURE.md`, `AGENTS.md`) | WP1 | todo | WP3–WP6 |
-| WP3 | Fix the known bugs once, with tests | WP1, Open question 2 | todo | WP2, WP5, WP6 |
+| WP3 | Fix the known bugs once, with tests; switch logging to C++23 `std::format`/`std::print` | WP1, g++-14 installed | todo | WP2, WP5, WP6 |
 | WP4 | Port Watermill engine features | WP1 | todo | WP2, WP5, WP6 (not WP3: both touch `LogicalDevice`) |
 | WP5 | Port `sound_system` from CrazyTankGame | WP1 | todo | WP2–WP4, WP6 |
-| WP6 | Migrate MFA-3D-Splitter | WP1, Open question 4 | todo | WP2–WP5 |
+| WP6 | Migrate MFA-3D-Splitter | WP1 | todo | WP2–WP5 |
 | WP7 | Migrate VolumetricCloud | WP6 | todo | WP8 |
 | WP8 | Migrate CrazyTankGame | WP4, WP5, WP6 | todo | WP7 |
 | WP9 | Wrap up the Watermill TimeShift game (on its own engine copy) | — | todo | anything |
@@ -168,7 +166,7 @@ target_link_libraries(MyGame PRIVATE mfa::render mfa::physics2d mfa::gizmos)
 - **Source:** Splitter @ `4795d13`: `bedrock/`, `engine/*`, `webview/`, `shared/`, `engine/libs/`, and the submodule logic in the top-level `CMakeLists.txt`.
 
 Steps:
-1. Replace the 2024 engine with Splitter's. Keep this repo's git history, and record the source commit in the commit message.
+1. Replace the 2024 engine with Splitter's. Keep this repo's git history, and record the source commit in the commit message. Set `CMAKE_CXX_STANDARD 23`.
 2. Move `bedrock/`, `webview/` and `shared/` under `engine/`.
 3. Give each module a namespaced target (`mfa::…`) with `target_include_directories(... PUBLIC ...)`, replacing global `include_directories`.
 4. Add options `MFA_ENGINE_WITH_RENDER`, `_WEBVIEW`, `_SHARED` and so on. Fetch only the submodules the enabled modules need, using Splitter's `mfa_missing_submodules` approach.
@@ -188,7 +186,7 @@ Write:
 
 ### WP3 — Fix known bugs once
 
-Re-verify each bug in the list above against the unified code. Fix it, and add a CTest unit test where the bug is deterministic: string formatting, ThreadPool, Time, Transform, BufferTracker data. Vulkan synchronization fixes are checked with validation layers in `empty_app` instead.
+Switch `BedrockLog`/`BedrockString` to C++23 `std::format`/`std::print`. CrazyTankGame's uncommitted `std::format` rewrite of `BedrockLog`/`BedrockString` is a starting point; ask the user for it. Re-verify each bug in the list above against the unified code. Fix it, and add a CTest unit test where the bug is deterministic: string formatting, ThreadPool, Time, Transform, BufferTracker data. Vulkan synchronization fixes are checked with validation layers in `empty_app` instead.
 
 **Done when:** `ctest` passes and `empty_app` runs with no validation errors.
 
@@ -217,7 +215,7 @@ Steps:
 
 Steps:
 1. Create a worktree from `main` on the `unified-engine` branch.
-2. Add this repo as a submodule at the path chosen in Open question 4.
+2. Add this repo as a submodule at `engine/`.
 3. Delete the vendored `bedrock/`, `engine/`, `webview/` and `shared/`.
 4. Point the CMake at the `mfa::` targets.
 5. Remove the SDL2/Vulkan submodules from the project; the engine brings them.
@@ -255,4 +253,5 @@ Merge `unified-engine` into the default branch of every repo, without squashing,
 
 ## Log
 
+- 2026-12-28 — Decisions recorded: namespace `mfa`, C++23 with `std::format`/`std::print`, `shared/` → `mfa::shared`, submodule at `engine/`. A GCC 14 install is needed before WP3.
 - 2026-12-28 — WP0 done. Surveyed 14 local copies and the user's GitHub repos (via `gh`), picked the base, and wrote this plan. Bugs found by reviewing CrazyTankGame are in `CrazyTankGame/BUGS.md`.
