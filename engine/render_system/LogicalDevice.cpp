@@ -824,7 +824,7 @@ namespace mfa
         _pendingCommandBuffers.emplace_back(PendingCommandBuffer{
             .commandBuffers = commandBufferGroup.commandBuffers,
             .commandPool = &commandBufferGroup.commandPool,
-            .lifeTime = GetMaxFramePerFlight() + 1,
+            .lifeTime = static_cast<int>(GetMaxFramePerFlight()) + 1,
         });
     }
 
