@@ -2,11 +2,13 @@
 
 #include "RenderBackend.hpp"
 #include "BedrockSignal.hpp"
+#include "ThreadSafeQueue.hpp"
 
-#include <vulkan/vulkan.h>
 #include <string>
+#include <thread>
+#include <vulkan/vulkan.h>
 
-namespace MFA
+namespace mfa
 {
     class LogicalDevice
     {
@@ -19,149 +21,134 @@ namespace MFA
             bool resizable = true;
             bool fullScreen = false;
             std::string applicationName {};
+            int extensionCount = 0;
+            char const ** extensions = nullptr;
             // TODO: Maybe expose the sdl flags to support video and audio
         };
 
         [[nodiscard]]
-        static std::shared_ptr<LogicalDevice> Instantiate(InitParams const& params);
+        static std::unique_ptr<LogicalDevice> Init(InitParams const & params);
 
         explicit LogicalDevice(InitParams const & params);
-        
+
         ~LogicalDevice();
 
-        void OnResizeEvent(SDL_Event * event);
+        static void Update();
 
-        void Update();
-
-        RT::CommandRecordState AcquireRecordState(VkSwapchainKHR swapChain);
+        static RT::CommandRecordState AcquireRecordState(VkSwapchainKHR swapChain);
 
         [[nodiscard]]
-        bool IsValid() const noexcept;
+        static bool IsValid() noexcept;
 
         [[nodiscard]]
-        std::string ApplicationName() const noexcept;
+        static std::string ApplicationName() noexcept;
 
         [[nodiscard]]
-        bool IsResizable() const noexcept;
+        static bool IsResizable() noexcept;
 
         [[nodiscard]]
-        bool IsWindowVisible() const noexcept;
+        static bool IsWindowVisible() noexcept;
 
         [[nodiscard]]
-        int GetWindowWidth() const noexcept;
+        static int GetWindowWidth() noexcept;
 
         [[nodiscard]]
-        int GetWindowHeight() const noexcept;
+        static int GetWindowHeight() noexcept;
 
         [[nodiscard]]
-        bool IsFullScreen() const noexcept;
+        static bool IsFullScreen() noexcept;
 
         [[nodiscard]]
-        VkInstance GetVkInstance() const noexcept;
+        static VkInstance GetVkInstance() noexcept;
 
         [[nodiscard]]
-        VkSurfaceKHR GetSurface() const noexcept;
+        static VkSurfaceKHR GetSurface() noexcept;
 
         [[nodiscard]]
-        VkPhysicalDevice GetPhysicalDevice() const noexcept;
+        static VkPhysicalDevice GetPhysicalDevice() noexcept;
 
         [[nodiscard]]
-        VkPhysicalDeviceFeatures GetPhysicalDeviceFeatures() const noexcept;
+        static VkPhysicalDeviceFeatures GetPhysicalDeviceFeatures() noexcept;
 
         [[nodiscard]]
-        VkSampleCountFlagBits GetMaxSampleCount() const noexcept;
+        static VkSampleCountFlagBits GetMaxSampleCount() noexcept;
 
         [[nodiscard]]
-        VkPhysicalDeviceProperties GetPhysicalDeviceProperties() const noexcept;
+        static VkPhysicalDeviceProperties GetPhysicalDeviceProperties() noexcept;
 
         [[nodiscard]]
-        VkSurfaceCapabilitiesKHR GetSurfaceCapabilities() const noexcept;
+        static VkSurfaceCapabilitiesKHR GetSurfaceCapabilities() noexcept;
 
         [[nodiscard]]
-        uint32_t GetSwapChainImageCount() const noexcept;
+        static uint32_t GetSwapChainImageCount() noexcept;
 
         [[nodiscard]]
-        uint32_t GetMaxFramePerFlight() const noexcept;
+        static uint32_t GetMaxFramePerFlight() noexcept;
 
         [[nodiscard]]
-        uint32_t GetGraphicQueueFamily() const noexcept;
+        static uint32_t GetGraphicQueueFamily() noexcept;
 
         [[nodiscard]]
-        uint32_t GetComputeQueueFamily() const noexcept;
+        static uint32_t GetComputeQueueFamily() noexcept;
 
         [[nodiscard]]
-        uint32_t GetPresentQueueFamily() const noexcept;
+        static uint32_t GetPresentQueueFamily() noexcept;
 
         [[nodiscard]]
-        VkDevice GetVkDevice() const noexcept;
+        static VkDevice GetVkDevice() noexcept;
 
         [[nodiscard]]
-        VkPhysicalDeviceMemoryProperties GetPhysicalMemoryProperties() const noexcept;
+        static VkPhysicalDeviceMemoryProperties GetPhysicalMemoryProperties() noexcept;
 
         [[nodiscard]]
-        VkQueue GetGraphicQueue() const noexcept;
+        static VkQueue GetGraphicQueue() noexcept;
 
         [[nodiscard]]
-        VkQueue GetComputeQueue() const noexcept;
+        static VkQueue GetComputeQueue() noexcept;
 
         [[nodiscard]]
-        VkQueue GetPresentQueue() const noexcept;
+        static VkQueue GetPresentQueue() noexcept;
 
         [[nodiscard]]
-        VkCommandPool GetGraphicCommandPool() const noexcept;
+        static RT::CommandPoolGroup * GetGraphicCommandPool();
 
         [[nodiscard]]
-        std::vector<VkCommandBuffer> const& GetGraphicCommandBuffer() const noexcept;
+        static std::vector<VkSemaphore> const& GetGraphicSemaphores() noexcept;
 
         [[nodiscard]]
-        std::vector<VkSemaphore> const& GetGraphicSemaphores() const noexcept;
+        static std::vector<VkFence> const& GetGraphicFences() noexcept;
 
         [[nodiscard]]
-        std::vector<VkFence> const& GetGraphicFences() const noexcept;
+        static RT::CommandPoolGroup * GetComputeCommandPool();
 
         [[nodiscard]]
-        VkCommandPool GetComputeCommandPool() const noexcept;
+        static std::vector<VkSemaphore> const & GetComputeSemaphores() noexcept;
 
         [[nodiscard]]
-        std::vector<VkCommandBuffer> const& GetComputeCommandBuffer() const noexcept;
+        static std::vector<VkSemaphore> const & GetPresentSemaphores() noexcept;
 
         [[nodiscard]]
-        std::vector<VkSemaphore> const & GetComputeSemaphores() const noexcept;
+        static VkFormat GetDepthFormat() noexcept;
 
         [[nodiscard]]
-        std::vector<VkFence> const& GetComputeFences() const noexcept;
+        static VkSurfaceFormatKHR GetSurfaceFormat() noexcept;
 
         [[nodiscard]]
-        std::vector<VkSemaphore> const & GetPresentSemaphores() const noexcept;
+        static VkSemaphore GetComputeSemaphore(RT::CommandRecordState const& recordState) noexcept;
 
         [[nodiscard]]
-        VkFormat GetDepthFormat() const noexcept;
+        static VkSemaphore GetPresentSemaphore(RT::CommandRecordState const& recordState) noexcept;
 
         [[nodiscard]]
-        VkSurfaceFormatKHR GetSurfaceFormat() const noexcept;
+        static VkFence GetFence(RT::CommandRecordState const& recordState);
 
         [[nodiscard]]
-        VkSemaphore GetGraphicSemaphore(RT::CommandRecordState const& recordState) const noexcept;
-        
-        [[nodiscard]]
-        VkSemaphore GetComputeSemaphore(RT::CommandRecordState const& recordState) const noexcept;
+        static VkCommandBuffer GetComputeCommandBuffer(RT::CommandRecordState const& recordState);
 
         [[nodiscard]]
-        VkSemaphore GetPresentSemaphore(RT::CommandRecordState const& recordState) const noexcept;
+        static VkCommandBuffer GetGraphicCommandBuffer(RT::CommandRecordState const& recordState);
 
-        [[nodiscard]]
-        VkFence GetGraphicFence(RT::CommandRecordState const& recordState) const;
-
-    	[[nodiscard]]
-        VkFence GetComputeFence(RT::CommandRecordState const& recordState) const;
-
-        [[nodiscard]]
-        VkCommandBuffer GetComputeCommandBuffer(RT::CommandRecordState const& recordState) const;
-
-        [[nodiscard]]
-        VkCommandBuffer GetGraphicCommandBuffer(RT::CommandRecordState const& recordState) const;
-
-        void BeginCommandBuffer(
+        static void BeginCommandBuffer(
             RT::CommandRecordState & recordState,
             RT::CommandBufferType commandBufferType,
             VkCommandBufferBeginInfo const & beginInfo = {
@@ -170,34 +157,74 @@ namespace MFA
             }
         );
 
-        void EndCommandBuffer(RT::CommandRecordState & recordState);
+        static void EndCommandBuffer(RT::CommandRecordState & recordState);
 
-        void SubmitQueues(RT::CommandRecordState & recordState);
+        static void SubmitQueues(RT::CommandRecordState & recordState);
 
-        void Present(RT::CommandRecordState const & recordState, VkSwapchainKHR swapChain);
+        static void Present(RT::CommandRecordState const & recordState, VkSwapchainKHR swapChain);
 
-    	void DeviceWaitIdle() const;
+        static void DeviceWaitIdle();
 
         [[nodiscard]]
-        SDL_Window* GetWindow() const noexcept;
+        static SDL_Window* GetWindow() noexcept;
+
+        using RenderTask = std::function<bool(RT::CommandRecordState & recordState)>;
+        static void AddRenderTask(RenderTask renderTask);
 
     private:
 
+        void OnResizeEvent(SDL_Event * event);
+
         void UpdateSurface();
+
+        RT::CommandRecordState Internal_AcquireRecordState(VkSwapchainKHR swapChain);
+
+        void Internal_Present(RT::CommandRecordState const & recordState, VkSwapchainKHR swapChain);
+
+        void Internal_DeviceWaitIdle();
+
+        void Internal_BeginCommandBuffer(
+            RT::CommandRecordState & recordState,
+            RT::CommandBufferType commandBufferType,
+            VkCommandBufferBeginInfo const & beginInfo = {
+                .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                .flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT
+            }
+        );
+
+        void Internal_SubmitQueues(RT::CommandRecordState & recordState) const;
+
+        [[nodiscard]]
+        VkSemaphore Internal_GetComputeSemaphore(RT::CommandRecordState const& recordState) const noexcept;
+
+        [[nodiscard]]
+        VkSemaphore Internal_GetPresentSemaphore(RT::CommandRecordState const& recordState) const noexcept;
+
+        [[nodiscard]]
+        RT::CommandPoolGroup * Internal_GetGraphicCommandPool();
+
+        [[nodiscard]]
+        RT::CommandPoolGroup * Internal_GetComputeCommandPool();
+
+        [[nodiscard]]
+        VkCommandBuffer Internal_GetComputeCommandBuffer(RT::CommandRecordState const& recordState) const;
+
+        [[nodiscard]]
+        VkCommandBuffer Internal_GetGraphicCommandBuffer(RT::CommandRecordState const& recordState) const;
+
+        static int SDLEventWatcher(void * data, SDL_Event * event);
 
     public:
 
-        inline static LogicalDevice* Instance = nullptr;
+        inline static Signal<> ResizeEventSignal1{};
+        inline static Signal<> ResizeEventSignal2{};
 
-        Signal<> ResizeEventSignal1{};
-        Signal<> ResizeEventSignal2{};
-
-        Signal<SDL_Event*> SDL_EventSignal{};
+        inline static Signal<SDL_Event*> SDL_EventSignal{};
 
     private:
 
         bool _isValid = false;
-        
+
         std::string _applicationName {};
         SDL_Window * _window = nullptr;
         bool _resizable = false;
@@ -218,7 +245,7 @@ namespace MFA
         VkPhysicalDeviceProperties _physicalDeviceProperties{};
 
         VkSurfaceCapabilitiesKHR _surfaceCapabilities {};
-    
+
         uint32_t _swapChainImageCount {};
         uint32_t _maxFramePerFlight {};
         uint32_t _currentFrame{};
@@ -234,22 +261,26 @@ namespace MFA
         VkQueue _computeQueue {};
         VkQueue _presentQueue {};
 
-        VkCommandPool _graphicCommandPool {};
-        std::vector<VkCommandBuffer> _graphicCommandBuffer {};
-        std::vector<VkSemaphore> _graphicSemaphores {};
-        std::vector<VkFence> _graphicFences {};
+        std::unordered_map<std::thread::id, std::shared_ptr<RT::CommandPoolGroup>> _graphicCommandPoolMap {};
+        std::shared_ptr<RT::CommandBufferGroup> _graphicCommandBuffer {};
 
-        VkCommandPool _computeCommandPool {};
-        std::vector<VkCommandBuffer> _computeCommandBuffer{};
+        std::vector<VkFence> _fences {};
+
+        std::unordered_map<std::thread::id, std::shared_ptr<RT::CommandPoolGroup>> _computeCommandPoolMap {};
+        std::shared_ptr<RT::CommandBufferGroup> _computeCommandBuffer{};
         std::vector<VkSemaphore> _computeSemaphores {};
-        std::vector<VkFence> _computeFences {};
-    
+
         std::vector<VkSemaphore> _presentSemaphores {};
 
         VkFormat _depthFormat {};
         VkSurfaceFormatKHR _surfaceFormat{};
 
         VkDebugReportCallbackEXT _vkDebugReportCallbackExt {};
+
+        ThreadSafeQueue<RenderTask> _renderTasks{};
+        std::queue<RenderTask> _pRenderTasks{};
+
+        inline static LogicalDevice * _instance {};
     };
 
 };

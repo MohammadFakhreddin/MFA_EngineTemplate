@@ -3,7 +3,7 @@
 #include "../RenderBackend.hpp"
 #include "../LogicalDevice.hpp"
 
-namespace MFA
+namespace mfa
 {
 
     //-------------------------------------------------------------------------------------------------
@@ -11,11 +11,11 @@ namespace MFA
     SwapChainRenderResource::SwapChainRenderResource()
     {
         mSwapChainImages = RB::CreateSwapChain(
-			LogicalDevice::Instance->GetVkDevice(),
-            LogicalDevice::Instance->GetPhysicalDevice(),
-            LogicalDevice::Instance->GetSurface(),
-            LogicalDevice::Instance->GetSurfaceCapabilities(),
-            LogicalDevice::Instance->GetSurfaceFormat(),
+			LogicalDevice::GetVkDevice(),
+            LogicalDevice::GetPhysicalDevice(),
+            LogicalDevice::GetSurface(),
+            LogicalDevice::GetSurfaceCapabilities(),
+            LogicalDevice::GetSurfaceFormat(),
             nullptr
         );
     }
@@ -48,11 +48,11 @@ namespace MFA
         // Swap-chain
         auto const oldSwapChainImages = mSwapChainImages;
         mSwapChainImages = RB::CreateSwapChain(
-            LogicalDevice::Instance->GetVkDevice(),
-            LogicalDevice::Instance->GetPhysicalDevice(),
-            LogicalDevice::Instance->GetSurface(),
-            LogicalDevice::Instance->GetSurfaceCapabilities(),
-            LogicalDevice::Instance->GetSurfaceFormat(),
+            LogicalDevice::GetVkDevice(),
+            LogicalDevice::GetPhysicalDevice(),
+            LogicalDevice::GetSurface(),
+            LogicalDevice::GetSurfaceCapabilities(),
+            LogicalDevice::GetSurfaceFormat(),
             oldSwapChainImages->swapChain
         );
     }

@@ -1,11 +1,16 @@
 #include "LogicalDevice.hpp"
 
-#include "BedrockLog.hpp"
 #include "BedrockAssert.hpp"
+#include "BedrockLog.hpp"
 #include "BedrockPlatforms.hpp"
 #include "RenderBackend.hpp"
+#include "RenderTypes.hpp"
 
-namespace MFA
+#include <thread>
+
+#define USE_VALIDATION_LAYERS
+
+namespace mfa
 {
 
     static VkBool32 VKAPI_PTR DebugCallback(
@@ -14,7 +19,7 @@ namespace MFA
         uint64_t src_object,
         size_t location,
         int32_t const message_code,
-        char const * player_prefix,
+        char const * player_p_instanceix,
         char const * message,
         void * user_data
     )
@@ -22,6 +27,8 @@ namespace MFA
         if (flags & VK_DEBUG_REPORT_ERROR_BIT_EXT)
         {
             MFA_LOG_ERROR("Message code: %d\nMessage: %s\nLocation: %d\n", message_code, message, static_cast<int>(location));
+            MFA_ASSERT(false);
+            return true;
         }
         else if (flags & VK_DEBUG_REPORT_WARNING_BIT_EXT)
         {
@@ -31,12 +38,11 @@ namespace MFA
         {
             MFA_LOG_INFO("Message code: %d\nMessage: %s\nLocation: %d\n", message_code, message, static_cast<int>(location));
         }
-        MFA_ASSERT(false);
-        return true;
+        return false;
     }
 
     //-------------------------------------------------------------------------------------------------
-    
+
     static bool IsResizeEvent(uint8_t const sdlEvent)
     {
         return sdlEvent == SDL_WINDOWEVENT_RESIZED;
@@ -55,6 +61,7 @@ namespace MFA
             SDL_Window * sdlWindow = SDL_GetWindowFromID(event->window.windowID);
             if (sdlWindow == static_cast<SDL_Window *>(_window))
             {
+                Internal_DeviceWaitIdle();
                 _windowResized = true;
             }
         }
@@ -64,19 +71,22 @@ namespace MFA
 
     void LogicalDevice::Update()
     {
-        auto const isWindowVisible = (SDL_GetWindowFlags(_window) & SDL_WINDOW_MINIMIZED) > 0 ? false : true;
-        if (_windowVisible != isWindowVisible)
+        if (_instance != nullptr)
         {
-            if (isWindowVisible)
+            auto const isWindowVisible = (SDL_GetWindowFlags(_instance->_window) & SDL_WINDOW_MINIMIZED) <= 0;
+            if (_instance->_windowVisible != isWindowVisible)
             {
-                UpdateSurface();
+                if (isWindowVisible)
+                {
+                    _instance->UpdateSurface();
+                }
+                _instance->_windowVisible = isWindowVisible;
             }
-            _windowVisible = isWindowVisible;
-        }
 
-        if (_windowResized)
-        {
-            UpdateSurface();
+            if (_instance->_windowResized)
+            {
+                _instance->UpdateSurface();
+            }
         }
     }
 
@@ -84,7 +94,7 @@ namespace MFA
 
     void LogicalDevice::UpdateSurface()
     {
-        DeviceWaitIdle();
+        Internal_DeviceWaitIdle();
 
         _surfaceCapabilities = RB::GetSurfaceCapabilities(_physicalDevice, _surface);
         _windowWidth = static_cast<int>(_surfaceCapabilities.currentExtent.width);
@@ -101,29 +111,32 @@ namespace MFA
     }
 
     //-------------------------------------------------------------------------------------------------
-    
-    static int SDLEventWatcher(void * data, SDL_Event * event)
+
+    int LogicalDevice::SDLEventWatcher(void * data, SDL_Event * event)
     {
-        LogicalDevice::Instance->OnResizeEvent(event);
-        LogicalDevice::Instance->SDL_EventSignal.Emit(event);
+        if (_instance != nullptr)
+        {
+	        _instance->OnResizeEvent(event);
+	        SDL_EventSignal.Emit(event);
+        }
         return 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::shared_ptr<LogicalDevice> LogicalDevice::Instantiate(InitParams const & params)
+    std::unique_ptr<LogicalDevice> LogicalDevice::Init(InitParams const & params)
     {
-        auto device = std::make_shared<LogicalDevice>(params);
-        if (device->IsValid() == false)
-        {
-            return nullptr;
-        }
-        //Instance = device.get();
-    	return device;
+        MFA_ASSERT(_instance == nullptr);
+        return std::make_unique<LogicalDevice>(params);
     }
+
+    //-------------------------------------------------------------------------------------------------
 
     LogicalDevice::LogicalDevice(InitParams const & params)
     {
+        MFA_ASSERT(_instance == nullptr);
+        _instance = this;
+
         _applicationName = params.applicationName;
         _windowWidth = params.windowWidth;
         _windowHeight = params.windowHeight;
@@ -200,10 +213,11 @@ namespace MFA
         // Find surface capabilities
         _surfaceCapabilities = RB::GetSurfaceCapabilities(_physicalDevice, _surface);
         _swapChainImageCount = RB::ComputeSwapChainImagesCount(_surfaceCapabilities);
-        _maxFramePerFlight = std::min(3u, _swapChainImageCount);
+        // Temporary
+        _maxFramePerFlight = _swapChainImageCount;//std::min(3u, _swapChainImageCount);
 
         MFA_LOG_INFO(
-            "ScreenWidth: %d \nScreenHeight: %d", 
+            "ScreenWidth: %d \nScreenHeight: %d",
             _surfaceCapabilities.currentExtent.width,
             _surfaceCapabilities.currentExtent.height
         );
@@ -226,7 +240,9 @@ namespace MFA
                 _physicalDevice,
                 _graphicQueueFamily,
                 _presentQueueFamily,
-                _physicalDeviceFeatures
+                _physicalDeviceFeatures,
+                params.extensionCount,
+                params.extensions
             );
             _vkDevice = result.device;
             _physicalMemoryProperties = result.physicalMemoryProperties;
@@ -254,38 +270,29 @@ namespace MFA
         MFA_LOG_INFO("Acquired graphics, compute and presentation queues");
 
         // Graphic
-        _graphicCommandPool = RB::CreateCommandPool(_vkDevice, _graphicQueueFamily);
         _graphicCommandBuffer = RB::CreateCommandBuffers(
             _vkDevice,
             _maxFramePerFlight,
-            _graphicCommandPool
+            *Internal_GetGraphicCommandPool()
         );
-        _graphicSemaphores = RB::CreateSemaphores(
+
+        _fences = RB::CreateFence(
             _vkDevice,
             _maxFramePerFlight
         );
-        _graphicFences = RB::CreateFence(
-            _vkDevice,
-            _maxFramePerFlight
-        );
-        
+
         // Compute
-        _computeCommandPool = RB::CreateCommandPool(_vkDevice, _computeQueueFamily);
         _computeCommandBuffer = RB::CreateCommandBuffers(
             _vkDevice,
             _maxFramePerFlight,
-            _computeCommandPool
+            *Internal_GetComputeCommandPool()
         );
         _computeSemaphores = RB::CreateSemaphores(
             _vkDevice,
             _maxFramePerFlight
         );
-        _computeFences = RB::CreateFence(
-            _vkDevice,
-            _maxFramePerFlight
-        );
 
-        // Presentation 
+        // Presentation
         _presentSemaphores = RB::CreateSemaphores(
             _vkDevice,
             _maxFramePerFlight
@@ -293,7 +300,7 @@ namespace MFA
 
         _depthFormat = RB::FindDepthFormat(_physicalDevice);
 
-    #if defined(MFA_DEBUG)  // TODO Fix support for android
+    #if defined(MFA_DEBUG) and defined(USE_VALIDATION_LAYERS)
         _vkDebugReportCallbackExt = RB::CreateDebugCallback(
             _vkInstance,
             DebugCallback
@@ -308,51 +315,72 @@ namespace MFA
         );
 
         _isValid = true;
-
-        Instance = this;
     }
 
     //-------------------------------------------------------------------------------------------------
 
     LogicalDevice::~LogicalDevice()
     {
-        Instance = nullptr;
-
         // Common part with resize
-        DeviceWaitIdle();
+        Internal_DeviceWaitIdle();
+
+        {
+            auto commandBuffer = RB::BeginSingleTimeCommand(_vkDevice, *GetGraphicCommandPool());
+
+            RT::CommandRecordState recordState{
+                .imageIndex = 0,
+                .frameIndex = 0,
+                .isValid = true,
+
+                .commandBufferType = RenderTypes::CommandBufferType::Graphic,
+                .commandBuffer = commandBuffer,
+                .pipeline = nullptr,
+                .renderPass = nullptr,
+                .swapChain = VK_NULL_HANDLE,
+            };
+
+            {
+                _renderTasks.PopAll();
+
+                while (_pRenderTasks.empty() == false)
+                {
+                    auto task = _pRenderTasks.front();
+                    _pRenderTasks.pop();
+                }
+            }
+
+            RB::EndAndSubmitSingleTimeCommand(_vkDevice, *GetGraphicCommandPool(), GetGraphicQueue(), commandBuffer);
+        }
 
         SDL_DelEventWatch(SDLEventWatcher, _window);
 
         // Graphic
-        RB::DestroySemaphore(
-            _vkDevice,
-            _graphicSemaphores
-        );
-        RB::DestroyCommandBuffers(
-            _vkDevice,
-            _graphicCommandPool,
-            static_cast<uint32_t>(_graphicCommandBuffer.size()),
-            _graphicCommandBuffer.data()
-        );
-        RB::DestroyCommandPool(
-            _vkDevice,
-            _graphicCommandPool
-        );
+        _graphicCommandBuffer.reset();
+        _graphicCommandPoolMap.clear();
+        // for (auto & [key, pool] : _graphicCommandPoolMap)
+        // {
+        //     RB::DestroyCommandPool(
+        //         _vkDevice,
+        //         pool
+        //     );
+        // }
+
         // Compute
         RB::DestroySemaphore(
             _vkDevice,
             _computeSemaphores
         );
-        RB::DestroyCommandBuffers(
-            _vkDevice,
-            _computeCommandPool,
-            static_cast<uint32_t>(_computeCommandBuffer.size()),
-            _computeCommandBuffer.data()
-        );
-        RB::DestroyCommandPool(
-            _vkDevice,
-            _computeCommandPool
-        );
+
+        _computeCommandBuffer.reset();
+        _computeCommandPoolMap.clear();
+        // for (auto & [key, pool] : _computeCommandPoolMap)
+        // {
+        //     RB::DestroyCommandPool(
+        //         _vkDevice,
+        //         pool
+        //     );
+        // }
+
         // Presentation
         RB::DestroySemaphore(
             _vkDevice,
@@ -360,29 +388,37 @@ namespace MFA
         );
         RB::DestroyFence(
             _vkDevice,
-            _graphicFences
-        );
-        RB::DestroyFence(
-            _vkDevice,
-            _computeFences
+            _fences
         );
 
         RB::DestroyLogicalDevice(_vkDevice);
 
         RB::DestroyWindowSurface(_vkInstance, _surface);
 
-    #ifdef MFA_DEBUG
+    #if defined(MFA_DEBUG) and defined(USE_VALIDATION_LAYERS)
         RB::DestroyDebugReportCallback(_vkInstance, _vkDebugReportCallbackExt);
     #endif
 
         RB::DestroyInstance(_vkInstance);
+
+        MFA_ASSERT(_instance == this);
+        _instance = nullptr;
 	}
 
     //-------------------------------------------------------------------------------------------------
 
     RT::CommandRecordState LogicalDevice::AcquireRecordState(VkSwapchainKHR swapChain)
     {
-	    // TODO: Separate this function into multiple ones
+        if (_instance != nullptr)
+        {
+            return _instance->Internal_AcquireRecordState(swapChain);
+        }
+        return {};
+    }
+
+    bool fenceIsSignaledOnce = false;
+    RT::CommandRecordState LogicalDevice::Internal_AcquireRecordState(VkSwapchainKHR swapChain)
+    {
 	    MFA_ASSERT(_maxFramePerFlight > _currentFrame);
 	    RT::CommandRecordState recordState{ .renderPass = nullptr };
 	    if (_windowVisible == false || _windowResized == true)
@@ -393,26 +429,36 @@ namespace MFA
 
 	    recordState.frameIndex = _currentFrame;
 	    recordState.isValid = true;
-	    ++_currentFrame;
+
+        if (fenceIsSignaledOnce == false)
+        {
+            auto const fence = GetFence(recordState);
+            RB::WaitForFence(_vkDevice, {fence});
+            RB::ResetFences(_vkDevice, {fence});
+        }
+
+        // We ignore failed acquire of image because a resize will be triggered at end of pass
+        auto const result = RB::AcquireNextImage(
+            _vkDevice,
+            GetPresentSemaphore(recordState),
+            swapChain,
+            recordState.imageIndex
+        );
+        fenceIsSignaledOnce = false;
+
+        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
+        {
+            _windowResized = true;
+            fenceIsSignaledOnce = true;
+            recordState.isValid = false;
+            return recordState;
+        }
+
+        ++_currentFrame;
         if (_currentFrame >= _maxFramePerFlight)
         {
             _currentFrame = 0;
-	    }
-
-        auto const vkDevice = LogicalDevice::Instance->GetVkDevice();
-
-        auto const graphicFence = GetGraphicFence(recordState);
-        auto const computeFence = GetComputeFence(recordState);
-        RB::WaitForFence(vkDevice, {graphicFence, computeFence});
-        RB::ResetFences(vkDevice, {graphicFence, computeFence});
-        
-	    // We ignore failed acquire of image because a resize will be triggered at end of pass
-	    RB::AcquireNextImage(
-            vkDevice,
-		    GetPresentSemaphore(recordState),
-		    swapChain,
-            recordState.imageIndex
-        );
+        }
 
         recordState.swapChain = swapChain;
 
@@ -427,315 +473,367 @@ namespace MFA
 
 	//-------------------------------------------------------------------------------------------------
 
-    bool LogicalDevice::IsValid() const noexcept
+    bool LogicalDevice::IsValid() noexcept
     {
-	    return _isValid;
+        return _instance != nullptr && _instance->_isValid;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::string LogicalDevice::ApplicationName() const noexcept
+    std::string LogicalDevice::ApplicationName() noexcept
     {
-	    return _applicationName;
+        return _instance != nullptr ? _instance->_applicationName : "";
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    bool LogicalDevice::IsResizable() const noexcept
+    bool LogicalDevice::IsResizable() noexcept
     {
-	    return _resizable;
+        return _instance != nullptr && _instance->_resizable;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    bool LogicalDevice::IsWindowVisible() const noexcept
-    {
-	    return _windowVisible;
+    bool LogicalDevice::IsWindowVisible() noexcept {
+        return _instance != nullptr && _instance->_windowVisible;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    int LogicalDevice::GetWindowWidth() const noexcept
+    int LogicalDevice::GetWindowWidth() noexcept
     {
-	    return _windowWidth;
+        return _instance != nullptr ? _instance->_windowWidth : 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    int LogicalDevice::GetWindowHeight() const noexcept
+    int LogicalDevice::GetWindowHeight() noexcept
     {
-	    return _windowHeight;
+        return _instance != nullptr ? _instance->_windowHeight : 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    bool LogicalDevice::IsFullScreen() const noexcept
+    bool LogicalDevice::IsFullScreen() noexcept
     {
-	    return _fullScreen;
+        return _instance != nullptr && _instance->_fullScreen;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkInstance LogicalDevice::GetVkInstance() const noexcept
+    VkInstance LogicalDevice::GetVkInstance() noexcept
     {
-	    return _vkInstance;
+        return _instance != nullptr ? _instance->_vkInstance : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkSurfaceKHR LogicalDevice::GetSurface() const noexcept
+    VkSurfaceKHR LogicalDevice::GetSurface() noexcept
     {
-	    return _surface;
+        return _instance != nullptr ? _instance->_surface : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkPhysicalDevice LogicalDevice::GetPhysicalDevice() const noexcept
+    VkPhysicalDevice LogicalDevice::GetPhysicalDevice() noexcept
     {
-	    return _physicalDevice;
+        return _instance != nullptr ? _instance->_physicalDevice : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkPhysicalDeviceFeatures LogicalDevice::GetPhysicalDeviceFeatures() const noexcept
+    VkPhysicalDeviceFeatures LogicalDevice::GetPhysicalDeviceFeatures() noexcept
     {
-	    return _physicalDeviceFeatures;
+        return _instance != nullptr ? _instance->_physicalDeviceFeatures : VkPhysicalDeviceFeatures{};
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkSampleCountFlagBits LogicalDevice::GetMaxSampleCount() const noexcept
+    VkSampleCountFlagBits LogicalDevice::GetMaxSampleCount() noexcept
     {
-	    return _maxSampleCount;
+        return _instance != nullptr ? _instance->_maxSampleCount : VK_SAMPLE_COUNT_1_BIT;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkPhysicalDeviceProperties LogicalDevice::GetPhysicalDeviceProperties() const noexcept
+    VkPhysicalDeviceProperties LogicalDevice::GetPhysicalDeviceProperties() noexcept
     {
-	    return _physicalDeviceProperties;
+        return _instance != nullptr ? _instance->_physicalDeviceProperties : VkPhysicalDeviceProperties{};
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkSurfaceCapabilitiesKHR LogicalDevice::GetSurfaceCapabilities() const noexcept
+    VkSurfaceCapabilitiesKHR LogicalDevice::GetSurfaceCapabilities() noexcept
     {
-	    return _surfaceCapabilities;
+        return _instance != nullptr ? _instance->_surfaceCapabilities : VkSurfaceCapabilitiesKHR{};
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    uint32_t LogicalDevice::GetSwapChainImageCount() const noexcept
+    uint32_t LogicalDevice::GetSwapChainImageCount() noexcept
     {
-	    return _swapChainImageCount;
+        return _instance != nullptr ? _instance->_swapChainImageCount : 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    uint32_t LogicalDevice::GetMaxFramePerFlight() const noexcept
+    uint32_t LogicalDevice::GetMaxFramePerFlight() noexcept
     {
-	    return _maxFramePerFlight;
+        return _instance != nullptr ? _instance->_maxFramePerFlight : 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    uint32_t LogicalDevice::GetGraphicQueueFamily() const noexcept
+    uint32_t LogicalDevice::GetGraphicQueueFamily() noexcept
     {
-	    return _graphicQueueFamily;
+        return _instance != nullptr ? _instance->_graphicQueueFamily : 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    uint32_t LogicalDevice::GetComputeQueueFamily() const noexcept
+    uint32_t LogicalDevice::GetComputeQueueFamily() noexcept
     {
-	    return _computeQueueFamily;
+        return _instance != nullptr ? _instance->_computeQueueFamily : 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    uint32_t LogicalDevice::GetPresentQueueFamily() const noexcept
+    uint32_t LogicalDevice::GetPresentQueueFamily() noexcept
     {
-	    return _presentQueueFamily;
+        return _instance != nullptr ? _instance->_presentQueueFamily : 0;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkDevice LogicalDevice::GetVkDevice() const noexcept
+    VkDevice LogicalDevice::GetVkDevice() noexcept
     {
-	    return _vkDevice;
-    }
-
-	//-------------------------------------------------------------------------------------------------
-
-    VkPhysicalDeviceMemoryProperties LogicalDevice::GetPhysicalMemoryProperties() const noexcept
-    {
-	    return _physicalMemoryProperties;
+        return _instance != nullptr ? _instance->_vkDevice : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkQueue LogicalDevice::GetGraphicQueue() const noexcept
+    VkPhysicalDeviceMemoryProperties LogicalDevice::GetPhysicalMemoryProperties() noexcept
     {
-	    return _graphicQueue;
+        return _instance != nullptr ? _instance->_physicalMemoryProperties : VkPhysicalDeviceMemoryProperties{};
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkQueue LogicalDevice::GetComputeQueue() const noexcept
+    VkQueue LogicalDevice::GetGraphicQueue() noexcept
     {
-	    return _computeQueue;
+        return _instance != nullptr ? _instance->_graphicQueue : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkQueue LogicalDevice::GetPresentQueue() const noexcept
+    VkQueue LogicalDevice::GetComputeQueue() noexcept
     {
-	    return _presentQueue;
+        return _instance != nullptr ? _instance->_computeQueue : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkCommandPool LogicalDevice::GetGraphicCommandPool() const noexcept
+    VkQueue LogicalDevice::GetPresentQueue() noexcept
     {
-	    return _graphicCommandPool;
+        return _instance != nullptr ? _instance->_presentQueue : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::vector<VkCommandBuffer> const& LogicalDevice::GetGraphicCommandBuffer() const noexcept
+    RT::CommandPoolGroup * LogicalDevice::GetGraphicCommandPool()
     {
-	    return _graphicCommandBuffer;
+        return _instance != nullptr ? _instance->Internal_GetGraphicCommandPool() : nullptr;
+    }
+
+    RT::CommandPoolGroup * LogicalDevice::Internal_GetGraphicCommandPool()
+    {
+        RT::CommandPoolGroup * commandPoolRef;
+
+        auto id = std::this_thread::get_id();
+        auto findResult = _graphicCommandPoolMap.find(id);
+        if (findResult == _graphicCommandPoolMap.end())
+        {
+            std::shared_ptr commandPool = RB::CreateCommandPool(_vkDevice, _graphicQueueFamily);
+            _graphicCommandPoolMap[id] = commandPool;
+            commandPoolRef = commandPool.get();
+        }
+        else
+        {
+            commandPoolRef = findResult->second.get();
+        }
+
+        return commandPoolRef;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::vector<VkSemaphore> const& LogicalDevice::GetGraphicSemaphores() const noexcept
+    std::vector<VkFence> const& LogicalDevice::GetGraphicFences() noexcept
     {
-	    return _graphicSemaphores;
+        static std::vector<VkFence> empty;
+        return _instance != nullptr ? _instance->_fences : empty;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::vector<VkFence> const& LogicalDevice::GetGraphicFences() const noexcept
+    RT::CommandPoolGroup * LogicalDevice::GetComputeCommandPool()
     {
-	    return _graphicFences;
+        return _instance != nullptr ? _instance->Internal_GetComputeCommandPool() : nullptr;
+    }
+
+    RT::CommandPoolGroup * LogicalDevice::Internal_GetComputeCommandPool()
+    {
+        RT::CommandPoolGroup * commandPoolRef;
+
+        auto id = std::this_thread::get_id();
+        auto findResult = _computeCommandPoolMap.find(id);
+        if (findResult == _computeCommandPoolMap.end())
+        {
+            std::shared_ptr commandPool = RB::CreateCommandPool(_vkDevice, _computeQueueFamily);
+            _computeCommandPoolMap[id] = commandPool;
+            commandPoolRef = commandPool.get();
+        }
+        else
+        {
+            commandPoolRef = findResult->second.get();
+        }
+
+        return commandPoolRef;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkCommandPool LogicalDevice::GetComputeCommandPool() const noexcept
+    std::vector<VkSemaphore> const& LogicalDevice::GetComputeSemaphores() noexcept
     {
-	    return _computeCommandPool;
+        static std::vector<VkSemaphore> empty;
+        return _instance != nullptr ? _instance->_computeSemaphores : empty;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::vector<VkCommandBuffer> const& LogicalDevice::GetComputeCommandBuffer() const noexcept
+    std::vector<VkSemaphore> const& LogicalDevice::GetPresentSemaphores() noexcept
     {
-	    return _computeCommandBuffer;
+        static std::vector<VkSemaphore> empty;
+        return _instance != nullptr ? _instance->_presentSemaphores : empty;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::vector<VkSemaphore> const& LogicalDevice::GetComputeSemaphores() const noexcept
+    VkFormat LogicalDevice::GetDepthFormat() noexcept
     {
-	    return _computeSemaphores;
+        return _instance != nullptr ? _instance->_depthFormat : VK_FORMAT_UNDEFINED;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::vector<VkFence> const& LogicalDevice::GetComputeFences() const noexcept
+    VkSurfaceFormatKHR LogicalDevice::GetSurfaceFormat() noexcept
     {
-	    return _computeFences;
+        return _instance != nullptr ? _instance->_surfaceFormat : VkSurfaceFormatKHR{};
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    std::vector<VkSemaphore> const& LogicalDevice::GetPresentSemaphores() const noexcept
+    VkSemaphore LogicalDevice::GetComputeSemaphore(RT::CommandRecordState const& recordState) noexcept
     {
-	    return _presentSemaphores;
+        return _instance != nullptr ? _instance->Internal_GetComputeSemaphore(recordState) : VK_NULL_HANDLE;
+    }
+
+    VkSemaphore LogicalDevice::Internal_GetComputeSemaphore(RT::CommandRecordState const& recordState) const noexcept
+    {
+        return _computeSemaphores[recordState.frameIndex];
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkFormat LogicalDevice::GetDepthFormat() const noexcept
+    VkSemaphore LogicalDevice::GetPresentSemaphore(RT::CommandRecordState const& recordState) noexcept
     {
-	    return _depthFormat;
+        return _instance != nullptr ? _instance->Internal_GetPresentSemaphore(recordState) : VK_NULL_HANDLE;
+    }
+
+    VkSemaphore LogicalDevice::Internal_GetPresentSemaphore(RT::CommandRecordState const& recordState) const noexcept
+    {
+        return _presentSemaphores[recordState.frameIndex];
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkSurfaceFormatKHR LogicalDevice::GetSurfaceFormat() const noexcept
+    VkFence LogicalDevice::GetFence(RT::CommandRecordState const& recordState)
     {
-	    return _surfaceFormat;
+        return _instance != nullptr ? _instance->_fences[recordState.frameIndex] : VK_NULL_HANDLE;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkSemaphore LogicalDevice::GetGraphicSemaphore(RT::CommandRecordState const& recordState) const noexcept
+    void LogicalDevice::DeviceWaitIdle()
     {
-	    return _graphicSemaphores[recordState.frameIndex];
+        if (_instance != nullptr)
+        {
+            _instance->Internal_DeviceWaitIdle();
+        }
     }
 
-    //-------------------------------------------------------------------------------------------------
-
-    VkSemaphore LogicalDevice::GetComputeSemaphore(RT::CommandRecordState const& recordState) const noexcept
-    {
-	    return _computeSemaphores[recordState.frameIndex];
-    }
-
-    //-------------------------------------------------------------------------------------------------
-
-    VkSemaphore LogicalDevice::GetPresentSemaphore(RT::CommandRecordState const& recordState) const noexcept
-    {
-	    return _presentSemaphores[recordState.frameIndex];
-    }
-
-    //-------------------------------------------------------------------------------------------------
-
-    VkFence LogicalDevice::GetGraphicFence(RT::CommandRecordState const& recordState) const
-    {
-        return _graphicFences[recordState.frameIndex];
-    }
-
-    //-------------------------------------------------------------------------------------------------
-
-    VkFence LogicalDevice::GetComputeFence(RT::CommandRecordState const& recordState) const
-    {
-        return _computeFences[recordState.frameIndex];
-    }
-
-    //-------------------------------------------------------------------------------------------------
-
-    void LogicalDevice::DeviceWaitIdle() const
+    void LogicalDevice::Internal_DeviceWaitIdle()
     {
         RB::DeviceWaitIdle(_vkDevice);
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    SDL_Window* LogicalDevice::GetWindow() const noexcept
+    SDL_Window* LogicalDevice::GetWindow() noexcept
     {
-	    return _window;
+        return _instance != nullptr ? _instance->_window : nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
 
-    VkCommandBuffer LogicalDevice::GetComputeCommandBuffer(RT::CommandRecordState const& recordState) const
+    void LogicalDevice::AddRenderTask(RenderTask renderTask)
     {
-        return _computeCommandBuffer[recordState.frameIndex];
+        MFA_ASSERT(renderTask != nullptr);
+        if (_instance == nullptr)
+        {
+            return;
+        }
+        _instance->_renderTasks.Push(std::move(renderTask));
     }
-    
+
     //-------------------------------------------------------------------------------------------------
 
-    VkCommandBuffer LogicalDevice::GetGraphicCommandBuffer(RT::CommandRecordState const& recordState) const
+    VkCommandBuffer LogicalDevice::GetComputeCommandBuffer(RT::CommandRecordState const& recordState)
     {
-        return _graphicCommandBuffer[recordState.frameIndex];
+        return _instance != nullptr ? _instance->Internal_GetComputeCommandBuffer(recordState) : VK_NULL_HANDLE;
+    }
+
+    VkCommandBuffer LogicalDevice::Internal_GetComputeCommandBuffer(RT::CommandRecordState const& recordState) const
+    {
+        return _computeCommandBuffer->commandBuffers[recordState.frameIndex];
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    VkCommandBuffer LogicalDevice::GetGraphicCommandBuffer(RT::CommandRecordState const& recordState)
+    {
+        return _instance != nullptr ? _instance->Internal_GetGraphicCommandBuffer(recordState) : VK_NULL_HANDLE;
+    }
+
+    VkCommandBuffer LogicalDevice::Internal_GetGraphicCommandBuffer(RT::CommandRecordState const& recordState) const
+    {
+        return _graphicCommandBuffer->commandBuffers[recordState.frameIndex];
     }
 
     //-------------------------------------------------------------------------------------------------
 
     void LogicalDevice::BeginCommandBuffer(
+        RT::CommandRecordState & recordState,
+        RT::CommandBufferType commandBufferType,
+        VkCommandBufferBeginInfo const & beginInfo
+    )
+    {
+        if (_instance != nullptr)
+        {
+            _instance->Internal_BeginCommandBuffer(recordState, commandBufferType, beginInfo);
+        }
+    }
+
+    void LogicalDevice::Internal_BeginCommandBuffer(
         RT::CommandRecordState & recordState,
         RT::CommandBufferType commandBufferType,
         VkCommandBufferBeginInfo const & beginInfo
@@ -774,6 +872,37 @@ namespace MFA
 
         recordState.commandBufferType = commandBufferType;
         recordState.commandBuffer = commandBuffer;
+
+        if (recordState.commandBufferType == RT::CommandBufferType::Graphic)
+        {
+            {
+                int const count = (int)_pRenderTasks.size();
+                for (int i = 0; i < count; i++)
+                {
+                    RenderTask task = _pRenderTasks.front();
+                    _pRenderTasks.pop();
+                    if (task(recordState) == true)
+                    {
+                        _pRenderTasks.push(task);
+                    }
+                }
+            }
+            {
+                int const count = (int)_renderTasks.ItemCount();
+                for (int i = 0; i < count; i++)
+                {
+                    RenderTask task;
+                    bool isEmpty;
+                    if (_renderTasks.TryToPop(task, isEmpty))
+                    {
+                        if (task(recordState) == true)
+                        {
+                            _pRenderTasks.emplace(task);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -795,9 +924,16 @@ namespace MFA
 
     void LogicalDevice::SubmitQueues(RT::CommandRecordState & recordState)
     {
-        const auto graphicSemaphore = GetGraphicSemaphore(recordState);
-        const auto computeSemaphore = GetComputeSemaphore(recordState);
-        const auto presentSemaphore = GetPresentSemaphore(recordState);
+        if (_instance != nullptr)
+        {
+            _instance->Internal_SubmitQueues(recordState);
+        }
+    }
+
+    void LogicalDevice::Internal_SubmitQueues(RT::CommandRecordState & recordState) const
+    {
+        const auto computeSemaphore = Internal_GetComputeSemaphore(recordState);
+        const auto presentSemaphore = Internal_GetPresentSemaphore(recordState);
 
         bool hasGraphicSubmission = false;
         bool hasComputeSubmission = false;
@@ -807,7 +943,8 @@ namespace MFA
             if (history == RT::CommandBufferType::Graphic)
             {
                 hasGraphicSubmission = true;
-            } else if (history == RT::CommandBufferType::Compute)
+            }
+            else if (history == RT::CommandBufferType::Compute)
             {
                 hasComputeSubmission = true;
             }
@@ -815,17 +952,14 @@ namespace MFA
 
         if (hasComputeSubmission)
         {
-            // Submit compute queue
             VkPipelineStageFlags computeWaitStageMask = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-
             std::vector<VkSemaphore> computeSignalSemaphores{ computeSemaphore };
+            auto computeCommandBuffer = Internal_GetComputeCommandBuffer(recordState);
 
-            auto computeCommandBuffer = GetComputeCommandBuffer(recordState);
-
-            VkSubmitInfo submitInfo{
+            VkSubmitInfo const submitInfo{
                 .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-                .waitSemaphoreCount = 0,//1,
-                .pWaitSemaphores = nullptr,//&graphicSemaphore,
+                .waitSemaphoreCount = 0,
+                .pWaitSemaphores = nullptr,
                 .pWaitDstStageMask = &computeWaitStageMask,
                 .commandBufferCount = 1,
                 .pCommandBuffers = &computeCommandBuffer,
@@ -837,31 +971,28 @@ namespace MFA
                 _computeQueue,
                 1,
                 &submitInfo,
-                GetComputeFence(recordState)
+                nullptr
             );
         }
 
         if (hasGraphicSubmission)
         {
-            // Submit graphic queue
             std::vector<VkSemaphore> graphicWaitSemaphores{ presentSemaphore };
-            if (hasComputeSubmission == true)
+            if (hasComputeSubmission)
             {
                 graphicWaitSemaphores.emplace_back(computeSemaphore);
             }
+
             std::vector<VkPipelineStageFlags> graphicWaitDstStageMask{
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
             };
+
             std::vector<VkSemaphore> graphicSignalSemaphores{};
-            if (hasComputeSubmission)
-            {
-                graphicSignalSemaphores.emplace_back(graphicSemaphore);
-            }
 
-            auto graphicCommandBuffer = GetGraphicCommandBuffer(recordState);
+            auto graphicCommandBuffer = Internal_GetGraphicCommandBuffer(recordState);
 
-            VkSubmitInfo submitInfo {
+            VkSubmitInfo const submitInfo{
                 .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
                 .waitSemaphoreCount = static_cast<uint32_t>(graphicWaitSemaphores.size()),
                 .pWaitSemaphores = graphicWaitSemaphores.data(),
@@ -871,12 +1002,12 @@ namespace MFA
                 .signalSemaphoreCount = static_cast<uint32_t>(graphicSignalSemaphores.size()),
                 .pSignalSemaphores = graphicSignalSemaphores.data(),
             };
-            
+
             RB::SubmitQueues(
                 _graphicQueue,
                 1,
                 &submitInfo,
-                GetGraphicFence(recordState)
+                GetFence(recordState)
             );
         }
     }
@@ -885,22 +1016,28 @@ namespace MFA
 
     void LogicalDevice::Present(RT::CommandRecordState const & recordState, VkSwapchainKHR swapChain)
     {
-        const auto graphicSemaphore = GetGraphicSemaphore(recordState);
-        
-        // Present drawn image
-        // Note: semaphore here is not strictly necessary, because commands are processed in submission order within a single queue
+        if (_instance == nullptr)
+        {
+            return;
+        }
+        return _instance->Internal_Present(recordState, swapChain);
+    }
+
+    void LogicalDevice::Internal_Present(RT::CommandRecordState const & recordState, VkSwapchainKHR swapChain)
+    {
+
         VkPresentInfoKHR presentInfo = {};
         presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-        presentInfo.waitSemaphoreCount = 1;
-        presentInfo.pWaitSemaphores = &graphicSemaphore;
+        presentInfo.waitSemaphoreCount = 0;
+        presentInfo.pWaitSemaphores = nullptr;
         presentInfo.swapchainCount = 1;
         presentInfo.pSwapchains = &swapChain;
         presentInfo.pImageIndices = &recordState.imageIndex;
-        
-        // TODO Move to renderBackend
+
         auto const res = vkQueuePresentKHR(_presentQueue, &presentInfo);
         if (res == VK_SUBOPTIMAL_KHR || res == VK_ERROR_OUT_OF_DATE_KHR || _windowResized == true)
         {
+            Internal_DeviceWaitIdle();
             _windowResized = true;
         }
         else if (res != VK_SUCCESS)

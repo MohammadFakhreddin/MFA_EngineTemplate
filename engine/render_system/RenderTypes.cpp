@@ -3,10 +3,13 @@
 #include "BedrockAssert.hpp"
 #include "RenderBackend.hpp"
 #include "LogicalDevice.hpp"
+#include "ScopeLock.hpp"
+#include "Time.hpp"
+#include "JobSystem.hpp"
 
 #include <utility>
 
-namespace MFA::RenderTypes
+namespace mfa::RenderTypes
 {
 	//-------------------------------------------------------------------------------------------------
 
@@ -22,7 +25,7 @@ namespace MFA::RenderTypes
 
 	ImageGroup::~ImageGroup()
 	{
-		RB::DestroyImage(LogicalDevice::Instance->GetVkDevice(), *this);
+		RB::DestroyImage(LogicalDevice::GetVkDevice(), *this);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -37,7 +40,7 @@ namespace MFA::RenderTypes
 
 	ImageViewGroup::~ImageViewGroup()
 	{
-		RB::DestroyImageView(LogicalDevice::Instance->GetVkDevice(), *this);
+		RB::DestroyImageView(LogicalDevice::GetVkDevice(), *this);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -67,14 +70,19 @@ namespace MFA::RenderTypes
 	//-------------------------------------------------------------------------------------------------
 
 	DescriptorSetLayoutGroup::~DescriptorSetLayoutGroup()
-	{
-		RB::DestroyDescriptorSetLayout(
-			LogicalDevice::Instance->GetVkDevice(), 
-			descriptorSetLayout
-		);
-	}
+    {
+        RB::DestroyDescriptorSetLayout(LogicalDevice::GetVkDevice(), descriptorSetLayout);
+    }
 
-	//-------------------------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------------------------------
+
+    // DescriptorSet::DescriptorSet(VkDescriptorSet descriptorSet_)
+    //     : descriptorSet(descriptorSet_)
+    // {}
+    //
+    // DescriptorSet::~DescriptorSet() = default;
+
+    //-------------------------------------------------------------------------------------------------
 
 	PipelineGroup::PipelineGroup(
 		VkPipelineLayout pipelineLayout_,
@@ -90,7 +98,7 @@ namespace MFA::RenderTypes
 
 	PipelineGroup::~PipelineGroup()
 	{
-		RB::DestroyPipeline(LogicalDevice::Instance->GetVkDevice(), *this);
+		RB::DestroyPipeline(LogicalDevice::GetVkDevice(), *this);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -114,14 +122,54 @@ namespace MFA::RenderTypes
 		, swapChainImageViews(std::move(swapChainImageViews_))
 	{}
 
-	//-------------------------------------------------------------------------------------------------
+	SwapChainGroup::~SwapChainGroup() { RB::DestroySwapChain(LogicalDevice::GetVkDevice(), *this); }
 
-	SwapChainGroup::~SwapChainGroup()
+    //-------------------------------------------------------------------------------------------------
+
+    CommandPoolGroup::~CommandPoolGroup()
 	{
-		RB::DestroySwapChain(LogicalDevice::Instance->GetVkDevice(), *this);
+	    RB::DestroyCommandPool(LogicalDevice::GetVkDevice(), commandPool);
 	}
 
-	//-------------------------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------------------------------
+
+    CommandBufferGroup::CommandBufferGroup(
+        std::vector<VkCommandBuffer> commandBuffers_,
+        CommandPoolGroup & commandPool_,
+        std::thread::id const threadId_
+    )
+        : commandBuffers(std::move(commandBuffers_))
+        , commandPool(commandPool_)
+        , threadId(threadId_)
+    {}
+
+    CommandBufferGroup::~CommandBufferGroup()
+	{
+	    CommandPoolGroup * myCommandPool = &commandPool;
+	    std::shared_ptr<int> counter = std::make_shared<int>(LogicalDevice::GetMaxFramePerFlight() + 1);
+	    LogicalDevice::AddRenderTask([commandBuffers = commandBuffers, myCommandPool, counter](CommandRecordState const & recordState)->bool
+        {
+            (*counter) -= 1;
+            if ((*counter) <= 0)
+            {
+                if (TryLock(myCommandPool->lock) == true)
+                {
+                    RB::DestroyCommandBuffers(
+                        LogicalDevice::GetVkDevice(),
+                        *myCommandPool,
+                        commandBuffers.size(),
+                        commandBuffers.data()
+                    );
+                    Unlock(myCommandPool->lock);
+                    // Releasing the update
+                    return false;
+                }
+            }
+            return true;
+        });
+	}
+
+    //-------------------------------------------------------------------------------------------------
 
 	ColorImageGroup::ColorImageGroup(std::shared_ptr<ImageGroup> 
 		imageGroup_,
@@ -149,7 +197,7 @@ namespace MFA::RenderTypes
 
 	RenderPass::~RenderPass()
 	{
-		RB::DestroyRenderPass(LogicalDevice::Instance->GetVkDevice(), vkRenderPass);
+		RB::DestroyRenderPass(LogicalDevice::GetVkDevice(), vkRenderPass);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -163,7 +211,7 @@ namespace MFA::RenderTypes
 
 	FrameBuffer::~FrameBuffer()
 	{
-		RB::DestroyFrameBuffer(LogicalDevice::Instance->GetVkDevice(), framebuffer);
+		RB::DestroyFrameBuffer(LogicalDevice::GetVkDevice(), framebuffer);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -184,7 +232,7 @@ namespace MFA::RenderTypes
 
 	GpuShader::~GpuShader()
 	{
-		RB::DestroyShader(LogicalDevice::Instance->GetVkDevice(), *this);
+		RB::DestroyShader(LogicalDevice::GetVkDevice(), *this);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -197,7 +245,7 @@ namespace MFA::RenderTypes
 
 	DescriptorPool::~DescriptorPool()
 	{
-		RB::DestroyDescriptorPool(LogicalDevice::Instance->GetVkDevice(), descriptorPool);
+		RB::DestroyDescriptorPool(LogicalDevice::GetVkDevice(), descriptorPool);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -213,7 +261,7 @@ namespace MFA::RenderTypes
 
 	BufferAndMemory::~BufferAndMemory()
 	{
-		RB::DestroyBuffer(LogicalDevice::Instance->GetVkDevice(), *this);
+		RB::DestroyBuffer(LogicalDevice::GetVkDevice(), *this);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -244,7 +292,7 @@ namespace MFA::RenderTypes
 
 	SamplerGroup::~SamplerGroup()
 	{
-		RB::DestroySampler(LogicalDevice::Instance->GetVkDevice(), *this);
+		RB::DestroySampler(LogicalDevice::GetVkDevice(), *this);
 	}
 
 	//-------------------------------------------------------------------------------------------------

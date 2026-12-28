@@ -1,6 +1,11 @@
 #pragma once
 
+#include "AssetShader.hpp"
+#include "AssetTexture.hpp"
+#include "RenderTypes.hpp"
+#include "vulkan/vulkan_core.h"
 
+#include <memory>
 #include <vulkan/vulkan.h>
 #include <vector>
 #include <string>
@@ -12,13 +17,9 @@
 #include <SDL2/SDL.h>
 #undef main
 
+#include <glm/glm.hpp>
 
-#include "BedrockPlatforms.hpp"
-#include "RenderTypes.hpp"
-#include "AssetShader.hpp"
-#include "AssetTexture.hpp"
-
-namespace MFA::RenderBackend
+namespace mfa::RenderBackend
 {
     [[nodiscard]]
     SDL_Window * CreateWindow(
@@ -89,23 +90,26 @@ namespace MFA::RenderBackend
         VkPhysicalDevice physicalDevice,
         uint32_t graphicsQueueFamily,
         uint32_t presentQueueFamily,
-        VkPhysicalDeviceFeatures const & enabledPhysicalDeviceFeatures
+        VkPhysicalDeviceFeatures const & enabledPhysicalDeviceFeatures,
+        int extraEnabledExtensionCount = 0,
+        char const ** extraEnabledExtensionNames = nullptr
     );
 
     [[nodiscard]]
     VkQueue GetQueueByFamilyIndex(
         VkDevice device,
-        uint32_t const queueFamilyIndex
+        uint32_t queueFamilyIndex
     );
 
     [[nodiscard]]
-    VkCommandPool CreateCommandPool(VkDevice device, uint32_t const queue_family_index);
+    std::unique_ptr<RT::CommandPoolGroup> CreateCommandPool(VkDevice device, uint32_t queue_family_index);
 
     [[nodiscard]]
-    std::vector<VkCommandBuffer> CreateCommandBuffers(
+    std::unique_ptr<RT::CommandBufferGroup> CreateCommandBuffers(
         VkDevice device,
-        uint32_t const count,
-        VkCommandPool commandPool
+        uint32_t count,
+        RT::CommandPoolGroup & commandPool,
+        VkCommandBufferLevel level = VK_COMMAND_BUFFER_LEVEL_PRIMARY
     );
 
     [[nodiscard]]
@@ -117,10 +121,10 @@ namespace MFA::RenderBackend
     [[nodiscard]]
     VkFormat FindSupportedFormat(
         VkPhysicalDevice physical_device,
-        uint8_t const candidates_count,
+        uint8_t candidates_count,
         VkFormat * candidates,
-        VkImageTiling const tiling,
-        VkFormatFeatureFlags const features
+        VkImageTiling tiling,
+        VkFormatFeatureFlags features
     );
 
     [[nodiscard]]
@@ -137,9 +141,9 @@ namespace MFA::RenderBackend
 
     void DestroyCommandBuffers(
         VkDevice device,
-        VkCommandPool commandPool,
-        uint32_t const commandBuffersCount,
-        VkCommandBuffer * commandBuffers
+        RenderTypes::CommandPoolGroup & commandPool,
+        uint32_t commandBuffersCount,
+        VkCommandBuffer const * commandBuffers
     );
 
     void DestroyCommandPool(VkDevice device, VkCommandPool commandPool);
@@ -366,6 +370,11 @@ namespace MFA::RenderBackend
         const VkCommandBuffer * subCommandBuffers
     );
 
+    void ExecuteCommandBuffer(
+        VkCommandBuffer primaryCommandBuffer,
+        RT::CommandBufferGroup const & commandBufferGroup
+    );
+
     void PipelineBarrier(
         VkCommandBuffer commandBuffer,
         VkPipelineStageFlags sourceStageMask,
@@ -384,6 +393,8 @@ namespace MFA::RenderBackend
 
     void EndCommandBuffer(VkCommandBuffer commandBuffer);
 
+    void EndCommandBuffer(const RT::CommandBufferGroup & commandBufferGroup);
+
     void SubmitQueues(
         VkQueue queue,
         uint32_t submitCount,
@@ -391,14 +402,26 @@ namespace MFA::RenderBackend
         VkFence fence
     );
 
+    // Using single time command is not recommended
     [[nodiscard]]
-    VkCommandBuffer BeginSingleTimeCommand(VkDevice device, VkCommandPool const & commandPool);
+    VkCommandBuffer BeginSingleTimeCommand(
+        VkDevice device,
+        RT::CommandPoolGroup const & commandPool
+    );
 
     void EndAndSubmitSingleTimeCommand(
         VkDevice device,
-        VkCommandPool const & commandPool,
+        RT::CommandPoolGroup & commandPool,
         VkQueue const & queue,
         VkCommandBuffer const & commandBuffer
+    );
+
+    [[nodiscard]]
+    std::shared_ptr<RT::CommandBufferGroup> BeginSecondaryCommand(
+        VkDevice device,
+        RT::CommandPoolGroup & commandPool,
+        VkRenderPass renderPass = VK_NULL_HANDLE,
+        VkFramebuffer framebuffer = VK_NULL_HANDLE
     );
 
     std::shared_ptr<RT::GpuShader> CreateShader(
@@ -410,7 +433,7 @@ namespace MFA::RenderBackend
 
     std::shared_ptr<RT::DescriptorSetLayoutGroup> CreateDescriptorSetLayout(
         VkDevice device,
-        uint8_t const bindings_count,
+        uint8_t bindings_count,
         VkDescriptorSetLayoutBinding * bindings
     );
 
@@ -419,7 +442,8 @@ namespace MFA::RenderBackend
     // TODO: We need to ask for pool sizes instead
     std::shared_ptr<RT::DescriptorPool> CreateDescriptorPool(
         VkDevice device,
-        uint32_t const maxSets
+        uint32_t maxSets,
+        VkDescriptorPoolCreateFlags flags = 0
     );
 
     void DestroyDescriptorPool(
@@ -499,7 +523,7 @@ namespace MFA::RenderBackend
         RT::CommandRecordState const& recordState,
         RT::BufferAndMemory const& indexBuffer,
         VkDeviceSize offset,
-        VkIndexType indexType
+        VkIndexType indexType = VkIndexType::VK_INDEX_TYPE_UINT32
     );
 
     void DrawIndexed(
@@ -510,8 +534,8 @@ namespace MFA::RenderBackend
         uint32_t vertexOffset = 0,
         uint32_t firstInstance = 0
     );
-
-    std::shared_ptr<RT::BufferGroup> CreateBufferGroup(
+    // TODO: I think we should return unique ptr for all the cases and then use can decide what to do with them
+    std::unique_ptr<RT::BufferGroup> CreateBufferGroup(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
         VkDeviceSize bufferSize,
@@ -530,24 +554,26 @@ namespace MFA::RenderBackend
     std::shared_ptr<RT::BufferGroup> CreateHostVisibleUniformBuffer(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
-        size_t bufferSize, 
+        size_t bufferSize,
         uint32_t count
     );
 
-    std::shared_ptr<RT::BufferGroup> CreateLocalStorageBuffer(
+    std::unique_ptr<RT::BufferGroup> CreateLocalStorageBuffer(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
         size_t bufferSize,
-        uint32_t count
+        uint32_t count,
+        VkBufferUsageFlags usageFlags = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
     );
 
     std::shared_ptr<RT::BufferGroup> CreateHostVisibleStorageBuffer(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
         VkDeviceSize bufferSize,
-        uint32_t count
+        uint32_t count,
+        VkBufferUsageFlags usageFlags = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
     );
-    
+
     std::shared_ptr<RT::BufferGroup> CreateStageBuffer(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
@@ -566,7 +592,7 @@ namespace MFA::RenderBackend
         RT::BufferAndMemory const& buffer,
         RT::BufferAndMemory const& stageBuffer
     );
-    
+
     std::shared_ptr<RT::BufferAndMemory> CreateVertexBuffer(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
@@ -574,13 +600,13 @@ namespace MFA::RenderBackend
         RT::BufferAndMemory const& stageBuffer,
         BaseBlob const& verticesBlob
     );
-    
+
     std::shared_ptr<RT::BufferAndMemory> CreateVertexBuffer(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
         VkDeviceSize bufferSize
     );
-    
+
     std::shared_ptr<RT::BufferGroup> CreateVertexBufferGroup(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
@@ -595,7 +621,7 @@ namespace MFA::RenderBackend
         RT::BufferAndMemory const& stageBuffer,
         BaseBlob const& indicesBlob
     );
-    
+
     std::shared_ptr<RT::BufferAndMemory> CreateIndexBuffer(
         VkDevice device,
         VkPhysicalDevice physicalDevice,
@@ -609,7 +635,7 @@ namespace MFA::RenderBackend
         VkBufferUsageFlags usage,
         VkMemoryPropertyFlags properties
     );
-    
+
     void MapHostVisibleMemory(
         VkDevice device,
         VkDeviceMemory bufferMemory,
@@ -617,19 +643,27 @@ namespace MFA::RenderBackend
         size_t const size,
         void** outBufferData
     );
-    
+
     void UnMapHostVisibleMemory(VkDevice device, VkDeviceMemory bufferMemory);
-    
+
     void CopyDataToHostVisibleBuffer(
         VkDevice device,
         VkDeviceMemory bufferMemory,
-        BaseBlob const & dataBlob
+        BaseBlob const & dataBlob,
+        size_t offset = 0
     );
 
     void PushConstants(
         RT::CommandRecordState& recordState,
         VkPipelineLayout pipeline_layout,
         VkShaderStageFlags shader_stage,
+        uint32_t offset,
+        BaseBlob const & data
+    );
+
+    void PushConstants(
+        RT::CommandRecordState & recordState,
+        VkShaderStageFlags shaderStage,
         uint32_t offset,
         BaseBlob const & data
     );
@@ -663,19 +697,179 @@ namespace MFA::RenderBackend
     void DestroySampler(VkDevice device, RT::SamplerGroup const& sampler);
 
     using CreateTextureResult = std::tuple<std::shared_ptr<RT::GpuTexture>, std::shared_ptr<RT::BufferAndMemory>>;
+
+    [[nodiscard]]
+    VkFormat ConvertCpuTextureFormatToGpu(AS::Texture::Format cpuFormat);
+
     [[nodiscard]]
     CreateTextureResult CreateTexture(
         AS::Texture const& cpuTexture,
         VkDevice device,
         VkPhysicalDevice physicalDevice,
-        VkCommandBuffer commandBuffer
+        VkCommandBuffer commandBuffer,
+
+        int mipCount,
+        uint8_t * mipLevels
+    );
+
+    void TransferImageLayout(
+        VkDevice device,
+        VkCommandBuffer commandBuffer,
+        VkImage image,
+        VkImageLayout oldLayout,
+        VkImageLayout newLayout,
+        uint32_t levelCount,
+        uint32_t layerCount
+    );
+
+    void CopyBufferToImage(
+        VkDevice device,
+        VkCommandBuffer commandBuffer,
+        VkBuffer buffer,
+        VkImage image,
+
+        AS::Texture const& cpuTexture,
+        int mipCount,
+        uint8_t const * mipLevels
+    );
+
+    [[nodiscard]]
+    CreateTextureResult CreateTexture(
+        AS::Texture const& cpuTexture,
+        std::shared_ptr<RT::BufferAndMemory> const& uploadBufferGroup,
+        VkDevice device,
+        VkPhysicalDevice physicalDevice,
+        VkCommandBuffer commandBuffer,
+
+        int mipCount,
+        uint8_t const * mipLevels
     );
 
     void DestroyTexture(VkDevice device, RT::GpuTexture& gpuTexture);
 
+    void SetCullMode(VkCommandBuffer commandBuffer, VkCullModeFlags cullMode);
+
+    void SetFrontFace(VkCommandBuffer commandBuffer, VkFrontFace frontFace);
+    
+    // Default template (unrecognized type = undefined format)
+	template<typename T>
+    constexpr VkFormat ToVkFormat() {
+	    static_assert(sizeof(T) == 0, "Unsupported type for VkFormat conversion");
+	    return VK_FORMAT_UNDEFINED;
+	}
+
+	// Specializations
+	template<>
+    constexpr VkFormat ToVkFormat<float>() {
+	    return VK_FORMAT_R32_SFLOAT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::vec2>() {
+	    return VK_FORMAT_R32G32_SFLOAT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::vec3>() {
+	    return VK_FORMAT_R32G32B32_SFLOAT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::vec4>() {
+	    return VK_FORMAT_R32G32B32A32_SFLOAT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<int>() {
+	    return VK_FORMAT_R32_SINT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::ivec2>() {
+	    return VK_FORMAT_R32G32_SINT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::ivec3>() {
+	    return VK_FORMAT_R32G32B32_SINT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::ivec4>() {
+	    return VK_FORMAT_R32G32B32A32_SINT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<uint32_t>() {
+	    return VK_FORMAT_R32_UINT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::uvec2>() {
+	    return VK_FORMAT_R32G32_UINT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::uvec3>() {
+	    return VK_FORMAT_R32G32B32_UINT;
+	}
+
+	template<>
+    constexpr VkFormat ToVkFormat<glm::uvec4>() {
+	    return VK_FORMAT_R32G32B32A32_UINT;
+	}
+
+	template<typename T>
+    constexpr VkFormat VkFormatFromTypeAndSize() {
+	    // float types
+	    if constexpr (std::is_same_v<T, float>)        return VK_FORMAT_R32_SFLOAT;
+	    if constexpr (std::is_same_v<T, glm::vec2>)    return VK_FORMAT_R32G32_SFLOAT;
+	    if constexpr (std::is_same_v<T, glm::vec3>)    return VK_FORMAT_R32G32B32_SFLOAT;
+	    if constexpr (std::is_same_v<T, glm::vec4>)    return VK_FORMAT_R32G32B32A32_SFLOAT;
+
+	    // int32 types
+	    else if constexpr (std::is_same_v<T, int32_t>)     return VK_FORMAT_R32_SINT;
+	    else if constexpr (std::is_same_v<T, glm::ivec2>)  return VK_FORMAT_R32G32_SINT;
+	    else if constexpr (std::is_same_v<T, glm::ivec3>)  return VK_FORMAT_R32G32B32_SINT;
+	    else if constexpr (std::is_same_v<T, glm::ivec4>)  return VK_FORMAT_R32G32B32A32_SINT;
+
+	    // uint32 types
+	    else if constexpr (std::is_same_v<T, uint32_t>)     return VK_FORMAT_R32_UINT;
+	    else if constexpr (std::is_same_v<T, glm::uvec2>)   return VK_FORMAT_R32G32_UINT;
+	    else if constexpr (std::is_same_v<T, glm::uvec3>)   return VK_FORMAT_R32G32B32_UINT;
+	    else if constexpr (std::is_same_v<T, glm::uvec4>)   return VK_FORMAT_R32G32B32A32_UINT;
+
+	    // double types (if you plan to use them — Vulkan support is limited)
+	    else if constexpr (std::is_same_v<T, double>)         return VK_FORMAT_R64_SFLOAT;
+	    else if constexpr (std::is_same_v<T, glm::dvec2>)     return VK_FORMAT_R64G64_SFLOAT;
+	    else if constexpr (std::is_same_v<T, glm::dvec3>)     return VK_FORMAT_R64G64B64_SFLOAT;
+	    else if constexpr (std::is_same_v<T, glm::dvec4>)     return VK_FORMAT_R64G64B64A64_SFLOAT;
+
+	    // fallback
+	    else return VK_FORMAT_UNDEFINED;
+	}
+
+    [[nodiscard]]
+    VkIndexType GetVkIndexType(size_t indexSize);
+
+    template<typename T>
+    [[nodiscard]]
+    VkIndexType GetVkIndexType()
+    {
+	    return GetVkIndexType(sizeof(T));
+    }
+
 };
 
-namespace MFA
+#define MFA_VERTEX_INPUT_ATTRIBUTE(locationValue, bindingValue, structName, memberName)             \
+VkVertexInputAttributeDescription{                                                                  \
+    .location = static_cast<uint32_t>(locationValue),                                               \
+    .binding = bindingValue,                                                                        \
+    .format = RB::VkFormatFromTypeAndSize<decltype(structName::memberName)>(),                      \
+    .offset = offsetof(structName, memberName)                                                      \
+}                                                                                                   \
+
+namespace mfa
 {
     namespace RB = RenderBackend;
 };

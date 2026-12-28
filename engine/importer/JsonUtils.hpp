@@ -1,6 +1,8 @@
+#pragma once
+
 #include "json.hpp"
 
-namespace MFA::JsonUtils
+namespace mfa::JsonUtils
 {
     template<typename T>
     static T TryGetValue(
@@ -17,4 +19,9 @@ namespace MFA::JsonUtils
         }
         return result;
     }
+}
+
+namespace mfa
+{
+    namespace JU = JsonUtils;
 }

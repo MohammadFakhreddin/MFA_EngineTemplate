@@ -2,15 +2,14 @@
 
 #include "LogicalDevice.hpp"
 
-namespace MFA
+namespace mfa
 {
 
     //-------------------------------------------------------------------------------------------------
 
     RenderResource::RenderResource()
     {
-        assert(LogicalDevice::Instance != nullptr);
-        mResizeEventId = LogicalDevice::Instance->ResizeEventSignal1.Register([this]()->void
+        mResizeEventId = LogicalDevice::ResizeEventSignal1.Register([this]()->void
         {
             OnResize();
         });
@@ -20,7 +19,7 @@ namespace MFA
 
     RenderResource::~RenderResource()
     {
-        LogicalDevice::Instance->ResizeEventSignal1.UnRegister(mResizeEventId);
+        LogicalDevice::ResizeEventSignal1.UnRegister(mResizeEventId);
     }
 
     //-------------------------------------------------------------------------------------------------

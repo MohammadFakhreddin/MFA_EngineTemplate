@@ -1,18 +1,21 @@
+# mfa::assets: CPU-side assets: shaders, textures, glTF meshes and models.
 
-set(LIBRARY_SOURCES)
-
-list(
-    APPEND LIBRARY_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetShader.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetShader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetTexture.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetTexture.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetGLTF_Mesh.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetGLTF_Mesh.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetGLTF_Model.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/AssetGLTF_Model.cpp"
+add_library(mfa_assets STATIC
+    AssetShader.hpp
+    AssetShader.cpp
+    AssetTexture.hpp
+    AssetTexture.cpp
+    AssetGLTF_Mesh.hpp
+    AssetGLTF_Mesh.cpp
+    AssetGLTF_Model.hpp
+    AssetGLTF_Model.cpp
 )
+add_library(mfa::assets ALIAS mfa_assets)
+set_target_properties(mfa_assets PROPERTIES FOLDER "mfa")
 
-set(LIBRARY_NAME "AssetSystem")
-add_library(${LIBRARY_NAME} ${LIBRARY_SOURCES})
-include_directories("${CMAKE_CURRENT_SOURCE_DIR}/")
+target_include_directories(mfa_assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(mfa_assets PUBLIC
+    mfa::bedrock
+    mfa::entity
+    Vulkan::Headers
+)

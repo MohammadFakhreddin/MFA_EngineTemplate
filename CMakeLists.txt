@@ -1,177 +1,184 @@
-cmake_minimum_required(VERSION VERSION 3.16.0)
+cmake_minimum_required(VERSION 3.21)
+project(MFA_Engine VERSION 3.0.0 LANGUAGES C CXX)
 
-project ("MFA_EngineTemplate" C CXX)
+# The MFA engine. A project uses it as a git submodule:
+#
+#   set(MFA_ENGINE_WITH_WEBVIEW ON)          # optional modules are off unless the project asks for them
+#   add_subdirectory(engine)
+#   target_link_libraries(MyGame PRIVATE mfa::render mfa::shared)
+#
+# Built on its own, every module, the examples and the tests are on. See docs/STRUCTURE.md.
 
-set_property (GLOBAL PROPERTY USE_FOLDERS ON)
+set(MFA_IS_TOP_LEVEL ${PROJECT_IS_TOP_LEVEL})
+set(MFA_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL "Root folder of the MFA engine")
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-set (CMAKE_CXX_STANDARD 20)
-
-set (CMAKE_CXX_STANDARD_REQUIRED ON)
-
-find_package(Git QUIET)
-if(GIT_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
-# Update submodules as needed
-    option(GIT_SUBMODULE "Check submodules during build" ON)
-    if(GIT_SUBMODULE)
-        message(STATUS "Submodule update")
-        execute_process(COMMAND ${GIT_EXECUTABLE} submodule update --init --recursive
-                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                        RESULT_VARIABLE GIT_SUBMOD_RESULT)
-        if(NOT GIT_SUBMOD_RESULT EQUAL "0")
-            message(FATAL_ERROR "git submodule update --init --recursive failed with ${GIT_SUBMOD_RESULT}, please checkout submodules")
-        endif()
+if(MFA_IS_TOP_LEVEL)
+    set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Generate compile_commands.json for clangd")
+    if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+        set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
     endif()
 endif()
 
-if (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
-    set(WINDOWS TRUE)
+# C++23 (std::format, std::print). The standard travels to every target that links an engine module.
+if(NOT DEFINED CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD LESS 23)
+    set(CMAKE_CXX_STANDARD 23)
+endif()
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+    message(FATAL_ERROR "The MFA engine needs GCC 14 or newer for C++23 <print> (found ${CMAKE_CXX_COMPILER_VERSION}). "
+        "Configure with -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14.")
 endif()
 
-if(MSVC)
-    add_definitions (-D_CRT_SECURE_NO_WARNINGS)
-    add_definitions (/MDd)
-else()
-    set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g")
-    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O2")
+#################################################################################
+# Options
+#################################################################################
+
+option(MFA_ENGINE_WITH_RENDER "Vulkan + SDL2 rendering: mfa::time, entity, assets, importer, render" ON)
+option(MFA_ENGINE_WITH_SHARED "mfa::shared: scene render pass, grid and Blinn-Phong pipelines" ${MFA_IS_TOP_LEVEL})
+option(MFA_ENGINE_WITH_WEBVIEW "mfa::webview: HTML/CSS user interface on litehtml" ${MFA_IS_TOP_LEVEL})
+option(MFA_ENGINE_BUILD_EXAMPLES "Build the examples in executables/" ${MFA_IS_TOP_LEVEL})
+option(MFA_ENGINE_BUILD_TESTS "Build the unit tests in tests/" ${MFA_IS_TOP_LEVEL})
+option(MFA_UPDATE_SUBMODULES "Run 'git submodule update --init --recursive' when a needed submodule is missing" ON)
+
+# The project's own assets (Path::Get). Engine assets are separate (Path::GetEngine).
+set(MFA_ASSET_DIR "${CMAKE_SOURCE_DIR}/assets" CACHE PATH "Asset folder of the project, used by mfa::Path::Get")
+set(MFA_ENGINE_ASSET_OUTPUT_DIR "${PROJECT_BINARY_DIR}/assets" CACHE PATH
+    "Folder the engine's compiled shaders are written to, used by mfa::Path::GetEngine")
+
+foreach(module SHARED WEBVIEW)
+    if(MFA_ENGINE_WITH_${module} AND NOT MFA_ENGINE_WITH_RENDER)
+        message(FATAL_ERROR "MFA_ENGINE_WITH_${module} needs MFA_ENGINE_WITH_RENDER")
+    endif()
+endforeach()
+if(MFA_ENGINE_BUILD_EXAMPLES AND NOT (MFA_ENGINE_WITH_SHARED AND MFA_ENGINE_WITH_WEBVIEW))
+    message(STATUS "MFA engine: examples skipped (they need MFA_ENGINE_WITH_SHARED and MFA_ENGINE_WITH_WEBVIEW)")
+    set(MFA_ENGINE_BUILD_EXAMPLES OFF)
 endif()
 
-if(${CMAKE_BUILD_TYPE} MATCHES Release)
-    add_definitions(-DNDEBUG)
-    message(STATUS "Runnning on release mode")
-    message(STATUS ${CMAKE_CXX_FLAGS_RELEASE})
-else()
-    add_definitions(-D_DEBUG)
-    message(STATUS "Running on debug mode")
-    message(STATUS ${CMAKE_CXX_FLAGS_DEBUG})
+#################################################################################
+# Submodules: fetch the ones the enabled modules need when they are missing
+#################################################################################
+
+set(MFA_SUBMODULES "")
+set(MFA_SUBMODULE_MARKERS "")
+if(MFA_ENGINE_WITH_RENDER)
+    list(APPEND MFA_SUBMODULES submodules/SDL2 submodules/Vulkan-Headers submodules/Vulkan-Loader)
+    list(APPEND MFA_SUBMODULE_MARKERS
+        submodules/SDL2/CMakeLists.txt
+        submodules/Vulkan-Headers/CMakeLists.txt
+        submodules/Vulkan-Loader/CMakeLists.txt)
 endif()
 
-if(LINUX)
-    set(CMAKE_THREAD_LIBS_INIT "-lpthread")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread")
-    set(CMAKE_HAVE_THREADS_LIBRARY 1)
-    set(CMAKE_USE_WIN32_THREADS_INIT 0)
-    set(CMAKE_USE_PTHREADS_INIT 1)
-    set(THREADS_PREFER_PTHREAD_FLAG ON)
+function(mfa_missing_submodules out)
+    set(missing "")
+    foreach(marker IN LISTS MFA_SUBMODULE_MARKERS)
+        if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${marker}")
+            list(APPEND missing "${marker}")
+        endif()
+    endforeach()
+    set(${out} "${missing}" PARENT_SCOPE)
+endfunction()
+
+mfa_missing_submodules(missing_submodules)
+if(missing_submodules AND MFA_UPDATE_SUBMODULES AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        message(STATUS "MFA engine: fetching submodules (missing: ${missing_submodules})")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" submodule update --init --recursive -- ${MFA_SUBMODULES}
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            RESULT_VARIABLE submodule_result)
+        if(NOT submodule_result EQUAL 0)
+            message(WARNING "git submodule update failed with code ${submodule_result}")
+        endif()
+        mfa_missing_submodules(missing_submodules)
+    endif()
+endif()
+if(missing_submodules)
+    message(FATAL_ERROR "Missing submodules: ${missing_submodules}\n"
+        "Run in ${CMAKE_CURRENT_SOURCE_DIR}: git submodule update --init --recursive -- ${MFA_SUBMODULES}")
 endif()
 
-### OpenMP #############################################
+#################################################################################
+# Third-party libraries
+#################################################################################
 
-find_package(OpenMP)
-if(OpenMP_CXX_FOUND)
-    set (CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OpenMP_C_FLAGS}")
-    set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenMP_CXX_FLAGS}")
-    set (CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
-    link_libraries(OpenMP::OpenMP_CXX)
+# glm (header-only). The engine's conventions travel with the target.
+add_subdirectory(engine/libs/glm/glm EXCLUDE_FROM_ALL)
+target_compile_definitions(glm INTERFACE
+    GLM_FORCE_SILENT_WARNINGS GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_SWIZZLE GLM_FORCE_LEFT_HANDED)
+target_include_directories(glm INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/engine/libs/glm/glm")
+
+if(MFA_ENGINE_WITH_RENDER)
+    if(MSVC)
+        add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+    endif()
+    if(WIN32)
+        # SDL pulls in <windows.h>; keep std::min/std::max usable.
+        add_compile_definitions(NOMINMAX)
+    endif()
+
+    ### Vulkan
+    add_subdirectory(submodules/Vulkan-Headers EXCLUDE_FROM_ALL)
+    set(BUILD_TESTS OFF CACHE BOOL "Build Vulkan-Loader tests")
+    set(ENABLE_WERROR OFF CACHE BOOL "Vulkan-Loader: warnings as errors (MinGW printf %zu warnings)")
+    if(MINGW)
+        # No MASM under MinGW: use the loader's C fallback for unknown-extension trampolines.
+        set(USE_MASM OFF CACHE BOOL "Vulkan-Loader: use MASM")
+        set(JWASM_FOUND OFF CACHE FILEPATH "Vulkan-Loader: hide Strawberry's jwasm so the C fallback is used" FORCE)
+    endif()
+    add_subdirectory(submodules/Vulkan-Loader EXCLUDE_FROM_ALL)
+
+    ### SDL2
+    set(SDL_SHARED OFF CACHE BOOL "Build SDL2 as a shared library")
+    set(SDL_STATIC ON CACHE BOOL "Build SDL2 as a static library")
+    set(SDL_TEST OFF CACHE BOOL "Build SDL2 tests")
+    add_subdirectory(submodules/SDL2 EXCLUDE_FROM_ALL)
+
+    ### stb, nlohmann json, tinygltf, tinyobj; ImGui; ImPlot
+    add_subdirectory(engine/libs/libconfig EXCLUDE_FROM_ALL)
+    add_subdirectory(engine/libs/imgui EXCLUDE_FROM_ALL)
+    add_subdirectory(engine/libs/implot EXCLUDE_FROM_ALL)
+
+    include(MfaShaders)
 endif()
 
-### Imgui ###############################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/libs/imgui")
-include_directories("${CMAKE_SOURCE_DIR}/engine/libs/imgui")
-
-### Vulkan ##############################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/submodules/Vulkan-Headers")
-include_directories("${CMAKE_SOURCE_DIR}/submodules/Vulkan-Headers/include")
-add_subdirectory("${CMAKE_SOURCE_DIR}/submodules/Vulkan-Loader")
-
-### glm ##################################################
-
-add_definitions(-DGLM_FORCE_SILENT_WARNINGS)
-add_definitions(-DGLM_FORCE_DEPTH_ZERO_TO_ONE)
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/libs/glm/glm")
-include_directories("${CMAKE_SOURCE_DIR}/engine/libs/glm/glm")
-
-### Working directory
-
-add_compile_definitions("ASSET_DIR=${CMAKE_SOURCE_DIR}/assets")
-
-### LibConfig ############################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/libs/libconfig")
-include_directories("${CMAKE_SOURCE_DIR}/engine/libs/libconfig")
-include_directories("${CMAKE_CURRENT_SOURCE_DIR}/engine/libs/libconfig/stb_image")
-include_directories("${CMAKE_CURRENT_SOURCE_DIR}/engine/libs/libconfig/nlohmann")
-include_directories("${CMAKE_CURRENT_SOURCE_DIR}/engine/libs/libconfig/tiny_gltf_loader")
-
-## SDL2 ###################################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/submodules/SDL2")
-include_directories("${CMAKE_SOURCE_DIR}/submodules/SDL2/include")
-
-## SDL2_mixer ############################################
-
-set(BUILD_SHARED_LIBS OFF)
-set(SDL2MIXER_WAVPACK OFF)
-add_subdirectory("${CMAKE_SOURCE_DIR}/submodules/SDL2_mixer")
-include_directories("${CMAKE_SOURCE_DIR}/submodules/SDL2_mixer/include")
-
-### Linking libraries ####################################
-
-if(OpenMP_CXX_FOUND)
-    link_libraries(OpenMP::OpenMP_CXX)
+if(MFA_ENGINE_WITH_WEBVIEW)
+    add_subdirectory(engine/webview/litehtml EXCLUDE_FROM_ALL)
 endif()
-link_libraries(Imgui)
-link_libraries(glm)
-link_libraries(Vulkan::Vulkan)
-link_libraries(SDL2-static)
-link_libraries(LibConfig)
-link_libraries(SDL2_mixer)
 
-### Bedrock #################################################
+#################################################################################
+# Engine modules (each one is an mfa::<name> target)
+#################################################################################
 
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/bedrock")
-include_directories("${CMAKE_SOURCE_DIR}/engine/bedrock")
-link_libraries(Bedrock)
+add_subdirectory(engine/bedrock)       # mfa::bedrock   (glm only)
+add_subdirectory(engine/job_system)    # mfa::jobs
 
-### Entity system ###########################################
+if(MFA_ENGINE_WITH_RENDER)
+    add_subdirectory(engine/time_system)    # mfa::time
+    add_subdirectory(engine/entity_system)  # mfa::entity
+    add_subdirectory(engine/asset_system)   # mfa::assets
+    add_subdirectory(engine/importer)       # mfa::importer
+    add_subdirectory(engine/render_system)  # mfa::render
+endif()
+if(MFA_ENGINE_WITH_SHARED)
+    add_subdirectory(engine/shared)         # mfa::shared
+endif()
+if(MFA_ENGINE_WITH_WEBVIEW)
+    add_subdirectory(engine/webview)        # mfa::webview
+endif()
 
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/entity_system")
-include_directories("${CMAKE_SOURCE_DIR}/engine/entity_system")
-link_libraries(EntitySystem)
+#################################################################################
+# Examples and tests (only when the engine is built on its own, by default)
+#################################################################################
 
-### Asset system ############################################
+if(MFA_ENGINE_BUILD_EXAMPLES)
+    add_subdirectory(executables/empty_app)
+endif()
 
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/asset_system")
-include_directories("${CMAKE_SOURCE_DIR}/engine/asset_system")
-link_libraries(AssetSystem)
-
-### Importer ################################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/importer")
-include_directories("${CMAKE_SOURCE_DIR}/engine/importer")
-link_libraries(Importer)
-
-### JobSystem ###############################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/job_system")
-include_directories("${CMAKE_SOURCE_DIR}/engine/job_system")
-link_libraries(JobSystem)
-
-### Sound system ############################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/sound_system")
-include_directories("${CMAKE_SOURCE_DIR}/engine/sound_system")
-link_libraries(SoundSystem)
-
-### Renderer ################################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/engine/render_system")
-include_directories("${CMAKE_SOURCE_DIR}/engine/render_system")
-link_libraries(RenderSystem)
-
-### Executables #############################################
-
-### MeshViewer ##############################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/executables/mesh-viewer")
-
-### InGameText ##############################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/executables/in-game-text")
-
-### SoundApp ################################################
-
-add_subdirectory("${CMAKE_SOURCE_DIR}/executables/sound")
-
-#############################################################
+if(MFA_ENGINE_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+    enable_testing()
+    add_subdirectory(tests)
+endif()

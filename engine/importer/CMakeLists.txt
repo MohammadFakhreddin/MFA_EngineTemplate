@@ -1,23 +1,22 @@
+# mfa::importer: Loads shaders, textures, glTF and OBJ files into assets.
 
-set(LIBRARY_SOURCES)
-
-list(
-    APPEND LIBRARY_SOURCES
-
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportShader.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportShader.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportTexture.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportTexture.cpp"
-
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportGLTF.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportGLTF.cpp"
-
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportObj.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ImportObj.cpp"
-
-    "${CMAKE_CURRENT_SOURCE_DIR}/JsonUtils.hpp"
+add_library(mfa_importer STATIC
+    ImportShader.hpp
+    ImportShader.cpp
+    ImportTexture.hpp
+    ImportTexture.cpp
+    ImportGLTF.hpp
+    ImportGLTF.cpp
+    ImportObj.hpp
+    ImportObj.cpp
+    JsonUtils.hpp
 )
+add_library(mfa::importer ALIAS mfa_importer)
+set_target_properties(mfa_importer PROPERTIES FOLDER "mfa")
 
-set(LIBRARY_NAME "Importer")
-add_library(${LIBRARY_NAME} ${LIBRARY_SOURCES})
-include_directories("${CMAKE_CURRENT_SOURCE_DIR}/")
+target_include_directories(mfa_importer PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(mfa_importer PUBLIC
+    mfa::assets
+    mfa::libconfig
+    Vulkan::Vulkan
+)

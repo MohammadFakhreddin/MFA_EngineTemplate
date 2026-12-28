@@ -3,14 +3,14 @@
 #include "BedrockAssert.hpp"
 #include "LogicalDevice.hpp"
 
-namespace MFA {
+namespace mfa {
 
 
     //-------------------------------------------------------------------------------------------------
 
     RenderPass::RenderPass()
     {
-        mResizeEventId = LogicalDevice::Instance->ResizeEventSignal2.Register([this]()->void
+        mResizeEventId = LogicalDevice::ResizeEventSignal2.Register([this]()->void
         {
             OnResize();
         });
@@ -20,7 +20,7 @@ namespace MFA {
 
     RenderPass::~RenderPass()
     {
-        LogicalDevice::Instance->ResizeEventSignal2.UnRegister(mResizeEventId);
+        LogicalDevice::ResizeEventSignal2.UnRegister(mResizeEventId);
     }
 
     //-------------------------------------------------------------------------------------------------

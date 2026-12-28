@@ -1,18 +1,18 @@
 #pragma once
 
-#include <cstdint>
-#include <memory>
-#include <vector>
-
 #include "BedrockMemory.hpp"
 
-namespace MFA::Asset
+#include <memory>
+#include <vector>
+#include <string>
+
+namespace mfa::Asset
 {
 
     class Texture final
     {
     public:
-
+        // TODO: We could have just stored the vkFormat
         enum class Format : uint8_t
         {
             INVALID = 0,
@@ -21,20 +21,50 @@ namespace MFA::Asset
             UNCOMPRESSED_UNORM_R8G8B8A8_LINEAR = 3,
             UNCOMPRESSED_UNORM_R8_SRGB = 4,
             UNCOMPRESSED_UNORM_R8G8B8A8_SRGB = 5,
+            UNCOMPRESSED_UNORM_R16G16B16A16_LINEAR = 6,
 
-            BC7_UNorm_Linear_RGB = 6,
-            BC7_UNorm_Linear_RGBA = 7,
-            BC7_UNorm_sRGB_RGB = 8,
-            BC7_UNorm_sRGB_RGBA = 9,
+            BC7_UNorm_Linear_RGB,
+            BC7_UNorm_Linear_RGBA,
+            BC7_UNorm_sRGB_RGB,
+            BC7_UNorm_sRGB_RGBA,
 
-            BC6H_UFloat_Linear_RGB = 10,
-            BC6H_SFloat_Linear_RGB = 11,
+            BC6H_UFloat_Linear_RGB,
+            BC6H_SFloat_Linear_RGB,
 
-            BC5_UNorm_Linear_RG = 12,
-            BC5_SNorm_Linear_RG = 13,
+            BC5_UNorm_Linear_RG,
+            BC5_SNorm_Linear_RG,
 
-            BC4_UNorm_Linear_R = 14,
-            BC4_SNorm_Linear_R = 15,
+            BC4_UNorm_Linear_R,
+            BC4_SNorm_Linear_R,
+
+            ASTC_4x4_UNORM_BLOCK,
+            ASTC_4x4_SRGB_BLOCK,
+            ASTC_5x4_UNORM_BLOCK,
+            ASTC_5x4_SRGB_BLOCK,
+            ASTC_5x5_UNORM_BLOCK,
+            ASTC_5x5_SRGB_BLOCK,
+            ASTC_6x5_UNORM_BLOCK,
+            ASTC_6x5_SRGB_BLOCK,
+            ASTC_6x6_UNORM_BLOCK,
+            ASTC_6x6_SRGB_BLOCK,
+            ASTC_8x5_UNORM_BLOCK,
+            ASTC_8x5_SRGB_BLOCK,
+            ASTC_8x6_UNORM_BLOCK,
+            ASTC_8x6_SRGB_BLOCK,
+            ASTC_8x8_UNORM_BLOCK,
+            ASTC_8x8_SRGB_BLOCK,
+            ASTC_10x5_UNORM_BLOCK,
+            ASTC_10x5_SRGB_BLOCK,
+            ASTC_10x6_UNORM_BLOCK,
+            ASTC_10x6_SRGB_BLOCK,
+            ASTC_10x8_UNORM_BLOCK,
+            ASTC_10x8_SRGB_BLOCK,
+            ASTC_10x10_UNORM_BLOCK,
+            ASTC_10x10_SRGB_BLOCK,
+            ASTC_12x10_UNORM_BLOCK,
+            ASTC_12x10_SRGB_BLOCK,
+            ASTC_12x12_UNORM_BLOCK,
+            ASTC_12x12_SRGB_BLOCK,
 
             Count
         };
@@ -46,11 +76,13 @@ namespace MFA::Asset
             uint16_t depth = 0;
         };
 
-        struct MipmapInfo
+        struct Mipmap
         {
-            uint64_t offset{};
-            uint32_t size{};
             Dimensions dimension{};
+            size_t offset = 0;
+            size_t size = 0;
+
+            std::shared_ptr<Blob> data{};
         };
 
     private:
@@ -96,16 +128,23 @@ namespace MFA::Asset
             Format format,
             uint16_t slices,
             uint16_t depth,
-            size_t bufferSize
+            uint8_t mipCount
         );
+
+        explicit Texture(
+            std::string address,
+            Format format,
+            uint16_t slices,
+            uint16_t depth,
+            uint8_t mipCount
+        );
+
         ~Texture();
 
         Texture(Texture const&) noexcept = delete;
         Texture(Texture&&) noexcept = delete;
         Texture& operator= (Texture const& rhs) noexcept = delete;
         Texture& operator= (Texture&& rhs) noexcept = delete;
-
-        static uint8_t ComputeMipCount(Dimensions const& dimensions);
 
         /*
          * This function result is only correct for uncompressed data
@@ -129,37 +168,32 @@ namespace MFA::Asset
             Dimensions originalImageDims
         );
 
-        /*
-        * This function result is only correct for uncompressed data
-        * Returns space required for both mipmaps and TextureHeader
-        */
-        [[nodiscard]]
-        static size_t CalculateUncompressedTextureRequiredDataSize(
-            Format format,
-            uint16_t slices,
-            Dimensions const& dims,
-            uint8_t mipCount
+        void SetMipmapDimension(
+            uint8_t mipLevel,
+            Dimensions const& dimension
         );
 
-        void addMipmap(
-            Dimensions const& dimension,
+        void SetMipmapOffset(
+            uint8_t mipLevel,
+            size_t offset
+        );
+
+        void SetMipmapSize(
+            uint8_t mipLevel,
+            size_t size
+        );
+
+        void SetMipmapData(
+            uint8_t mipLevel,
             std::shared_ptr<Blob> const& data
         );
 
-        void addMipmap(
-            Dimensions const& dimension,
-            void * ptr,
-            size_t length
-        );
+        void ClearMipmapBuffer(uint8_t mipLevel);
+
+        void ClearMipmapBuffer();
 
         [[nodiscard]]
-        size_t mipOffsetInBytes(uint8_t mip_level, uint8_t slice_index = 0) const;
-
-        [[nodiscard]]
-        bool isValid() const;
-
-        [[nodiscard]]
-        std::shared_ptr<Blob> GetBuffer() const noexcept;
+        std::string GetAddress() const;
 
         [[nodiscard]]
         Format GetFormat() const noexcept;
@@ -171,39 +205,34 @@ namespace MFA::Asset
         uint8_t GetMipCount() const noexcept;
 
         [[nodiscard]]
-        MipmapInfo const& GetMipmap(uint8_t const mipLevel) const noexcept;
-
-        [[nodiscard]]
-        MipmapInfo const* GetMipmaps() const noexcept;
-
-        [[nodiscard]]
         uint16_t GetDepth() const noexcept;
-        
+
+        [[nodiscard]]
+        size_t GetMipmapSize(uint8_t mipLevel) const noexcept;
+
+        [[nodiscard]]
+        size_t GetMipmapOffset(uint8_t mipLevel) const noexcept;
+
+        [[nodiscard]]
+        Dimensions const & GetMipmapDimension(uint8_t mipLevel) const noexcept;
+
+        [[nodiscard]]
+        std::shared_ptr<Blob> const & GetMipmapBuffer(uint8_t mipLevel) const noexcept;
+
     private:
 
-        Format mFormat = Format::INVALID;
+        std::string const mAddress;
+        Format const mFormat;
+        uint16_t const mSlices;
+        uint8_t const mMipCount;
+        uint16_t const mDepth;
 
-        uint16_t mSlices = 0;
-
-        uint8_t mMipCount = 0;
-
-        uint16_t mDepth = 0;
-
-        std::vector<MipmapInfo> mMipmapInfos{};
-
-        std::shared_ptr<Blob> mBuffer{};
-
-        uint64_t mCurrentOffset = 0;
-
-        int mPreviousMipWidth = -1;
-
-        int mPreviousMipHeight = -1;
-
+        std::vector<Mipmap> mMipmaps{};
     };
 
 }
 
-namespace MFA
+namespace mfa
 {
     namespace AS = Asset;
 }

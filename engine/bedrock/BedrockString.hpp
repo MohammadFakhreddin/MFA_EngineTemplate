@@ -4,6 +4,7 @@
 #include <regex>
 #include <stdarg.h>
 #include <sstream>
+#include <vector>
 
 #define MFA_STRING(variable, format, ...)           \
 {                                                   \
@@ -39,7 +40,7 @@
     variable.append(charBufer, strLength);          \
 }                                                   \
 
-namespace MFA::String
+namespace mfa::String
 {
     // https://en.cppreference.com/w/cpp/string/byte/tolower
     [[nodiscard]]

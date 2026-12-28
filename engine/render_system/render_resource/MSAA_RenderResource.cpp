@@ -2,7 +2,7 @@
 
 #include "../LogicalDevice.hpp"
 
-namespace MFA
+namespace mfa
 {
 
     //-------------------------------------------------------------------------------------------------
@@ -39,22 +39,22 @@ namespace MFA
 
     void MSSAA_RenderResource::CreateMSAAImage()
     {
-        auto surfaceCapabilities = LogicalDevice::Instance->GetSurfaceCapabilities();
+        auto surfaceCapabilities = LogicalDevice::GetSurfaceCapabilities();
         auto const swapChainExtend = VkExtent2D{
             .width = surfaceCapabilities.currentExtent.width,
             .height = surfaceCapabilities.currentExtent.height
         };
 
-        mMSAAImageGroupList.resize(LogicalDevice::Instance->GetSwapChainImageCount());
+        mMSAAImageGroupList.resize(LogicalDevice::GetSwapChainImageCount());
         for (auto & MSAA_Image : mMSAAImageGroupList)
         {
             MSAA_Image = RB::CreateColorImage(
-                LogicalDevice::Instance->GetPhysicalDevice(),
-                LogicalDevice::Instance->GetVkDevice(),
+                LogicalDevice::GetPhysicalDevice(),
+                LogicalDevice::GetVkDevice(),
                 swapChainExtend,
-                LogicalDevice::Instance->GetSurfaceFormat().format,
+                LogicalDevice::GetSurfaceFormat().format,
                 RB::CreateColorImageOptions{
-                    .samplesCount = LogicalDevice::Instance->GetMaxSampleCount()
+                    .samplesCount = LogicalDevice::GetMaxSampleCount()
                 }
             );
         }

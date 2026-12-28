@@ -5,7 +5,7 @@
 
 #include <queue>
 
-namespace MFA {
+namespace mfa {
 
 template <typename T>
 class ThreadSafeQueue {
@@ -59,15 +59,47 @@ public:
     }
 
     [[nodiscard]]
+    T Pop()
+    {
+        MFA_ASSERT(IsEmpty() == false);
+
+        bool isEmpty;
+        T outData;
+        while (TryToPop(outData, isEmpty) == false);
+
+        return outData;
+    }
+
+    void PopAll()
+    {
+        bool expectedValue = false;
+        bool const desiredValue = true;
+
+        while(true)
+        {
+            if (mLock.compare_exchange_strong(expectedValue, desiredValue) == false) {
+                continue;
+            }
+            break;
+        }
+
+        while (mData.empty() == false)
+        {
+            mData.pop();
+        }
+        mLock = false;
+    }
+
+    [[nodiscard]]
     bool IsEmpty() {
-        SCOPE_LOCK(mLock)
+        MFA_SCOPE_LOCK(mLock)
         return mData.empty();
     }
 
     [[nodiscard]]
     size_t ItemCount()
     {
-        SCOPE_LOCK(mLock)
+        MFA_SCOPE_LOCK(mLock)
         return mData.size();
     }
 

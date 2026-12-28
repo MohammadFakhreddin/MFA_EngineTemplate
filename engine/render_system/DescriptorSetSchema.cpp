@@ -4,7 +4,7 @@
 #include "RenderBackend.hpp"
 #include "LogicalDevice.hpp"
 
-namespace MFA {
+namespace mfa {
 
     //-------------------------------------------------------------------------------------------------
 
@@ -143,7 +143,7 @@ namespace MFA {
     void DescriptorSetSchema::UpdateDescriptorSets() {
         isActive = false;
         RB::UpdateDescriptorSets(
-            LogicalDevice::Instance->GetVkDevice(),
+            LogicalDevice::GetVkDevice(),
             static_cast<uint32_t>(mWriteInfo.size()),
             mWriteInfo.data()
         );

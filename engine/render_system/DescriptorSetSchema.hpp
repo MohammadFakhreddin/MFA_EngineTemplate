@@ -1,9 +1,11 @@
 #pragma once
 
-#include "RenderTypes.hpp"
-#include <cstdint>
+#include <vulkan/vulkan_core.h>
 
-namespace MFA {
+#include <cstdint>
+#include <vector>
+
+namespace mfa {
 
     class DescriptorSetSchema {
     public:

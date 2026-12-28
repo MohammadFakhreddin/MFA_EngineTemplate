@@ -2,7 +2,7 @@
 
 #include "LogicalDevice.hpp"
 
-namespace MFA
+namespace mfa
 {
 
     //-------------------------------------------------------------------------------------------------
@@ -40,7 +40,7 @@ namespace MFA
 
     //-------------------------------------------------------------------------------------------------
 
-    void DisplayRenderPass::Begin(RT::CommandRecordState & recordState)
+    void DisplayRenderPass::Begin(RT::CommandRecordState & recordState, glm::vec4 backgroundColor)
     {
         ClearDepthBufferIfNeeded(recordState);
 
@@ -48,7 +48,7 @@ namespace MFA
 
         UsePresentToDrawBarrier(recordState);
 
-        auto surfaceCapabilities = LogicalDevice::Instance->GetSurfaceCapabilities();
+        auto surfaceCapabilities = LogicalDevice::GetSurfaceCapabilities();
         auto const swapChainExtend = VkExtent2D{
             .width = surfaceCapabilities.currentExtent.width,
             .height = surfaceCapabilities.currentExtent.height
@@ -56,10 +56,9 @@ namespace MFA
 
         RB::AssignViewportAndScissorToCommandBuffer(swapChainExtend, recordState.commandBuffer);
 
-        std::vector<VkClearValue> clearValues{};
-        clearValues.resize(3);
-        clearValues[0].color = VkClearColorValue{ .float32 = {0.1f, 0.1f, 0.1f, 1.0f } };
-        clearValues[1].color = VkClearColorValue{ .float32 = {0.1f, 0.1f, 0.1f, 1.0f } };
+        std::vector<VkClearValue> clearValues(3);
+        clearValues[0].color = VkClearColorValue{ .float32 = {backgroundColor.x, backgroundColor.y, backgroundColor.z, backgroundColor.w } };
+        clearValues[1].color = VkClearColorValue{ .float32 = {backgroundColor.x, backgroundColor.y, backgroundColor.z, backgroundColor.w } };
         clearValues[2].depthStencil = { .depth = 1.0f, .stencil = 0 };
 
         RB::BeginRenderPass(
@@ -78,15 +77,15 @@ namespace MFA
     {
         RenderPass::End(recordState);
 
-        if (LogicalDevice::Instance->IsWindowVisible() == false)
+        if (LogicalDevice::IsWindowVisible() == false)
         {
             return;
         }
 
         RB::EndRenderPass(recordState.commandBuffer);
 
-        auto const presentQueueFamily = LogicalDevice::Instance->GetPresentQueueFamily();
-        auto const graphicQueueFamily = LogicalDevice::Instance->GetGraphicQueueFamily();
+        auto const presentQueueFamily = LogicalDevice::GetPresentQueueFamily();
+        auto const graphicQueueFamily = LogicalDevice::GetGraphicQueueFamily();
 
         // If present and graphics queue families differ, then another barrier is required
         if (presentQueueFamily != graphicQueueFamily)
@@ -180,14 +179,14 @@ namespace MFA
 
     void DisplayRenderPass::CreateFrameBuffers()
     {
-        auto surfaceCapabilities = LogicalDevice::Instance->GetSurfaceCapabilities();
+        auto surfaceCapabilities = LogicalDevice::GetSurfaceCapabilities();
         auto const swapChainExtent = VkExtent2D{
             .width = surfaceCapabilities.currentExtent.width,
             .height = surfaceCapabilities.currentExtent.height
         };
 
         mFrameBuffers.clear();
-        mFrameBuffers.resize(LogicalDevice::Instance->GetSwapChainImageCount());
+        mFrameBuffers.resize(LogicalDevice::GetSwapChainImageCount());
         for (int i = 0; i < static_cast<int>(mFrameBuffers.size()); ++i)
         {
             std::vector<VkImageView> const attachments{
@@ -196,7 +195,7 @@ namespace MFA
                 mDepth->GetDepthImage(i).imageView->imageView
             };
             mFrameBuffers[i] = std::make_shared<RT::FrameBuffer>(RB::CreateFrameBuffers(
-                LogicalDevice::Instance->GetVkDevice(),
+                LogicalDevice::GetVkDevice(),
                 mRenderPass->vkRenderPass,
                 attachments.data(),
                 static_cast<uint32_t>(attachments.size()),
@@ -210,9 +209,9 @@ namespace MFA
 
     void DisplayRenderPass::CreateRenderPass()
     {
-        auto surfaceFormat = LogicalDevice::Instance->GetSurfaceFormat();
-        auto depthFormat = LogicalDevice::Instance->GetDepthFormat();
-        auto sampleCount = LogicalDevice::Instance->GetMaxSampleCount();
+        auto surfaceFormat = LogicalDevice::GetSurfaceFormat();
+        auto depthFormat = LogicalDevice::GetDepthFormat();
+        auto sampleCount = LogicalDevice::GetMaxSampleCount();
 
     	// Multi-sampled attachment that we render to
         VkAttachmentDescription const msaaAttachment{
@@ -280,7 +279,7 @@ namespace MFA
         std::vector<VkAttachmentDescription> attachments = { msaaAttachment, swapChainAttachment, depthAttachment };
 
         mRenderPass = std::make_shared<RT::RenderPass>(RB::CreateRenderPass(
-            LogicalDevice::Instance->GetVkDevice(),
+            LogicalDevice::GetVkDevice(),
             attachments.data(),
             static_cast<uint32_t>(attachments.size()),
             subPassDescription.data(),
@@ -303,8 +302,8 @@ namespace MFA
         presentToDrawBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         presentToDrawBarrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
-        auto const presentQueueFamily = LogicalDevice::Instance->GetPresentQueueFamily();
-        auto const graphicQueueFamily = LogicalDevice::Instance->GetGraphicQueueFamily();
+        auto const presentQueueFamily = LogicalDevice::GetPresentQueueFamily();
+        auto const graphicQueueFamily = LogicalDevice::GetGraphicQueueFamily();
 
         if (presentQueueFamily != graphicQueueFamily)
         {

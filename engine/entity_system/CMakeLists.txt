@@ -1,13 +1,14 @@
+# mfa::entity: Transform hierarchy.
 
-set(LIBRARY_SOURCES)
-
-list(
-    APPEND LIBRARY_SOURCES
-
-    "${CMAKE_CURRENT_SOURCE_DIR}/Transform.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Transform.cpp"
+add_library(mfa_entity STATIC
+    Transform.hpp
+    Transform.cpp
 )
+add_library(mfa::entity ALIAS mfa_entity)
+set_target_properties(mfa_entity PROPERTIES FOLDER "mfa")
 
-set(LIBRARY_NAME "EntitySystem")
-add_library(${LIBRARY_NAME} ${LIBRARY_SOURCES})
-include_directories("${CMAKE_CURRENT_SOURCE_DIR}/")
+target_include_directories(mfa_entity PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(mfa_entity PUBLIC
+    mfa::bedrock
+    mfa::imgui
+)

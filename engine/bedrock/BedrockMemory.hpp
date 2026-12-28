@@ -1,11 +1,12 @@
 #pragma once
 
 #include <cstdlib>
+#include <initializer_list>
 #include <stdint.h>
 #include <cstring>
 #include <memory>
 
-namespace MFA
+namespace mfa
 {
 
     class BaseBlob
@@ -18,6 +19,13 @@ namespace MFA
     	{
     		return reinterpret_cast<U*>(_ptr);
     	}
+
+        template <typename U>
+        [[nodiscard]]
+        U const * As() const
+        {
+            return reinterpret_cast<U const *>(_ptr);
+        }
 
         [[nodiscard]]
         uint8_t * Ptr() const
@@ -115,7 +123,7 @@ namespace MFA
 
         ~Blob()
     	{
-            std::free(_ptr);
+    	    delete[] _ptr;
     	}
 
         operator Alias() const {
@@ -123,7 +131,7 @@ namespace MFA
         }
 
     };
-
+// TODO: Fix or remove these apis
     namespace Memory
     {
         [[nodiscard]]

@@ -10,7 +10,7 @@
 #include "stb_image_write.h"
 #include "tiny_gltf_loader.h"
 
-namespace MFA::Importer
+namespace mfa::Importer
 {
 
     struct TextureRef
@@ -186,7 +186,7 @@ namespace MFA::Importer
                     MFA_ASSERT(gltfNode.translation.size() == 3);
                     glm::dvec3 translate{};
                     Memory::Copy<3>(translate, gltfNode.translation.data());
-                    node.transform.Setposition(translate);
+                    node.transform.SetLocalPosition(translate);
                 }
 
                 if (gltfNode.rotation.empty() == false)
@@ -194,7 +194,7 @@ namespace MFA::Importer
                     MFA_ASSERT(gltfNode.rotation.size() == 4);
                     glm::dquat rotation{};
                 	Memory::Copy<4>(rotation, gltfNode.rotation.data());
-                    node.transform.SetQuaternion(rotation);
+                    node.transform.SetLocalQuaternion(rotation);
                 }
 
                 if (gltfNode.scale.empty() == false)
@@ -202,14 +202,14 @@ namespace MFA::Importer
                     MFA_ASSERT(gltfNode.scale.size() == 3);
                     glm::dvec3 scale{};
                 	Memory::Copy<3>(scale, gltfNode.scale.data());
-                    node.transform.Setscale(scale);
+                    node.transform.SetLocalScale(scale);
                 }
 
                 if (gltfNode.matrix.empty() == false)
                 {
                     glm::dmat4 extraTransform{};
                     Memory::Copy<16>(extraTransform, gltfNode.matrix.data());
-                    node.transform.SetextraTransform(extraTransform);
+                    node.transform.SetLocalExtraTransform(extraTransform);
                 }
             }
         }
@@ -1113,9 +1113,9 @@ namespace MFA::Importer
 
 	//-------------------------------------------------------------------------------------------------
 
-    std::shared_ptr<MFA::Importer::Model> GLTF_Model(std::string const& path)
+    std::unique_ptr<mfa::Importer::Model> GLTF_Model(std::string const& path)
     {
-        std::shared_ptr<Model> model = nullptr;
+        std::unique_ptr<Model> model = nullptr;
         if (MFA_VERIFY(path.empty() == false))
         {
             namespace TG = tinygltf;
@@ -1209,7 +1209,7 @@ namespace MFA::Importer
                     textures.emplace_back(texture);
                 }
 
-                model = std::make_shared<Model>();
+                model = std::make_unique<Model>();
                 model->mesh = mesh;
                 model->textures = textures;
             }

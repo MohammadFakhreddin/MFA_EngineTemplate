@@ -2,7 +2,7 @@
 
 #include  "LogicalDevice.hpp"
 
-namespace MFA
+namespace mfa
 {
     //-------------------------------------------------------------------------------------------------
 
@@ -45,23 +45,23 @@ namespace MFA
 
     void DepthRenderResource::CreateDepthImages()
     {
-        auto surfaceCapabilities = LogicalDevice::Instance->GetSurfaceCapabilities();
+        auto surfaceCapabilities = LogicalDevice::GetSurfaceCapabilities();
         auto const swapChainExtend = VkExtent2D{
             .width = surfaceCapabilities.currentExtent.width,
             .height = surfaceCapabilities.currentExtent.height
         };
 
-        mDepthImageGroupList.resize(LogicalDevice::Instance->GetSwapChainImageCount());
+        mDepthImageGroupList.resize(LogicalDevice::GetSwapChainImageCount());
         for (auto& depthImage : mDepthImageGroupList)
         {
             depthImage = RB::CreateDepthImage(
-                LogicalDevice::Instance->GetPhysicalDevice(),
-                LogicalDevice::Instance->GetVkDevice(),
+                LogicalDevice::GetPhysicalDevice(),
+                LogicalDevice::GetVkDevice(),
                 swapChainExtend,
-                LogicalDevice::Instance->GetDepthFormat(),
+                LogicalDevice::GetDepthFormat(),
                 RB::CreateDepthImageOptions{
                     .usageFlags = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                    .samplesCount = LogicalDevice::Instance->GetMaxSampleCount()
+                    .samplesCount = LogicalDevice::GetMaxSampleCount()
                 }
             );
         }

@@ -9,18 +9,28 @@
 
 #ifdef __PLATFORM_WIN__
 
-#ifdef MFA_DEBUG
-#define MFA_ASSERT(condition)           assert(condition); _assume(condition)
+#if defined(_MSC_VER)
+#define MFA_ASSUME(condition)           __assume(condition)
+#elif defined(__GNUC__) || defined(__clang__)
+#define MFA_ASSUME(condition)           do { if (!(condition)) __builtin_unreachable(); } while (false)
 #else
-#define MFA_ASSERT(condition)           _assume(condition)
+#define MFA_ASSUME(condition)
 #endif
 
-#define MFA_REQUIRE(condition)          if(!(condition)) {MFA_CRASH("Condition failed");}; _assume(condition)
+#ifdef MFA_DEBUG
+#define MFA_ASSERT(condition)           assert(condition); MFA_ASSUME(condition)
+#else
+#define MFA_ASSERT(condition)           MFA_ASSUME(condition)
+#endif
 
-#define MFA_CRASH(message, ...)         MFA_LOG_ERROR(message, __VA_ARGS__); throw std::runtime_error(message)
+#define MFA_REQUIRE(condition)          if(!(condition)) {MFA_CRASH("Condition failed");}; MFA_ASSUME(condition)
+
+#define MFA_CRASH(message, ...)         MFA_LOG_ERROR(message __VA_OPT__(,) __VA_ARGS__); throw std::runtime_error(message)
 
 
 #else
+
+#define MFA_ASSUME(condition)
 
 #ifdef MFA_DEBUG
 #define MFA_ASSERT(condition)           assert(condition);
@@ -30,7 +40,7 @@
 
 #define MFA_REQUIRE(condition)          if(!(condition)) {MFA_CRASH("Condition failed");};
 
-#define MFA_CRASH(message, ...)         throw std::runtime_error(message)// TODO MFA_LOG_ERROR(message, __VA_ARGS__); throw std::runtime_error(message)
+#define MFA_CRASH(message, ...)         throw std::runtime_error(message)// TODO MFA_LOG_ERROR(message __VA_OPT__(,) __VA_ARGS__); throw std::runtime_error(message)
 
 
 #endif
@@ -47,4 +57,4 @@ bool constexpr MFA_VERIFY(bool const condition) {
     return false;
 }
 
-namespace MFA::Assert {} // namespace MFA::Assert
+namespace mfa::Assert {} // namespace mfa::Assert

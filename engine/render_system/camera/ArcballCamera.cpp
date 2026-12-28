@@ -1,19 +1,26 @@
 #include "ArcballCamera.hpp"
 
 #include "LogicalDevice.hpp"
-#include "UI.hpp"
-#include "BedrockLog.hpp"
-#include "BedrockMath.hpp"
+#include "geometric.hpp"
 
-namespace MFA
+#include <algorithm>
+
+
+namespace mfa
 {
 
 	//-------------------------------------------------------------------------------------------------
 
-	ArcballCamera::ArcballCamera(glm::vec3 target)
-	{
-		_target = std::move(target);
-		LogicalDevice::Instance->SDL_EventSignal.Register([&](SDL_Event* event)->void{OnSDL_Event(event);});
+	ArcballCamera::ArcballCamera(
+	    WindowExtendCallback windowExtendCallback,
+        HasFocusCallback focusCallback,
+	    glm::vec3 target, glm::vec3 up
+	)
+	    : PerspectiveCamera(std::move(windowExtendCallback), std::move(focusCallback))
+    {
+		_target = target;
+		_up = up;
+		LogicalDevice::SDL_EventSignal.Register([&](SDL_Event* event)->void{OnSDL_Event(event);});
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -26,32 +33,49 @@ namespace MFA
 	{
 		UpdateMousePosition();
 
-		if ((std::abs(_mouseRelX) > glm::epsilon<float>() || std::abs(_mouseRelY) > glm::epsilon<float>()) && _leftMouseDown == true)
-		{
-			auto const camVec = _position - _target;
+	    auto const hasFocus = _windowHasFocusCallback();
 
-			auto const rotDt = _rotationSpeed * dtSec;
+	    if (hasFocus == true)
+	    {
+	        auto const camVec = _transform.GetLocalPosition() - _target;
+	        auto forward = glm::normalize(camVec);
 
-			float const eulerX = rotDt * _mouseRelX;
-			float const eulerY = -rotDt * _mouseRelY;
+	        if (
+                (std::abs(_mouseRelX) > glm::epsilon<float>() || std::abs(_mouseRelY) > glm::epsilon<float>()) &&
+                _leftMouseDown == true
+            )
+	        {
+	            auto const rotDt = _rotationSpeed * dtSec;
 
-			auto const forward = glm::normalize(camVec);
-			auto const biTan = glm::normalize(glm::cross(forward, Math::UpVec3));
+	            float const eulerX = rotDt * _mouseRelX;
+	            float const eulerY = -rotDt * _mouseRelY;
 
-			auto const up = glm::normalize(glm::cross(forward, biTan));
+	            auto const biTan = glm::normalize(glm::cross(forward, _up));
 
-			auto const rotX = glm::rotate(glm::identity<glm::quat>(), eulerX, up);
-			auto const rotY = glm::rotate(glm::identity<glm::quat>(), eulerY, biTan);
+	            auto const up = glm::normalize(glm::cross(forward, biTan));
 
-			auto const newPosition = (rotX * rotY * camVec) + _target;
+	            auto const rotX = glm::rotate(glm::identity<glm::quat>(), eulerX, up);
+	            auto const rotY = glm::rotate(glm::identity<glm::quat>(), eulerY, biTan);
 
-			if (std::abs(glm::dot(glm::normalize(newPosition - _target), Math::UpVec3)) < 0.99f)
-			{
-				_position = newPosition;
-				SetViewDirty();
-			}
+	            auto const newPosition = (rotX * rotY * camVec) + _target;
 
-		}
+	            auto vector = newPosition - _target;
+	            auto magnitude = glm::length(vector);
+
+	            if (magnitude > glm::epsilon<float>())
+	            {
+	                auto newForward = vector / magnitude;
+
+	                if (std::abs(glm::dot(newForward, _up)) < 0.99f)
+	                {
+	                    SetLocalPosition(newPosition);
+	                    forward = newForward;
+	                }
+	            }
+	        }
+
+			UpdateRotation(forward);
+	    }
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -68,11 +92,9 @@ namespace MFA
 		_mouseX = mouseNewX;
 		_mouseY = mouseNewY;
 
-		auto const uiHasFocus = UI::Instance != nullptr ? UI::Instance->HasFocus() : false;
-
-		if (_leftMouseDown == true && uiHasFocus == false)
+		if (_leftMouseDown == true && _windowHasFocusCallback() == true)
 		{
-			auto const surfaceCapabilities = LogicalDevice::Instance->GetSurfaceCapabilities();
+			auto const surfaceCapabilities = LogicalDevice::GetSurfaceCapabilities();
 			auto const screenWidth = surfaceCapabilities.currentExtent.width;
 			auto const screenHeight = surfaceCapabilities.currentExtent.height;
 
@@ -94,57 +116,58 @@ namespace MFA
 				mousePositionNeedsWarping = true;
 			}
 			if (mousePositionNeedsWarping) {
-				SDL_WarpMouseInWindow(LogicalDevice::Instance->GetWindow(), _mouseX, _mouseY);
+				SDL_WarpMouseInWindow(LogicalDevice::GetWindow(), _mouseX, _mouseY);
 			}
 		}
+	}
+
+	//-------------------------------------------------------------------------------------------------
+
+	void ArcballCamera::UpdateRotation(glm::vec3 const & forward)
+	{
+		auto const right = glm::cross(_up, forward);
+		auto const up = glm::cross(forward, right);
+		SetLocalQuaternion(glm::quatLookAt(forward, _up));
 	}
 
 	//-------------------------------------------------------------------------------------------------
 
 	void ArcballCamera::OnSDL_Event(SDL_Event* event)
 	{
-		if (UI::Instance != nullptr && UI::Instance->HasFocus() == true)
-		{
-			_leftMouseDown = false;
-		}
+	    if (_windowHasFocusCallback() == false)
+	    {
+	        _leftMouseDown = false;
+	    }
 		else if (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP)
-		{
-			auto const modifier = event->type == SDL_MOUSEBUTTONDOWN ? true : false;
-			if (event->button.button == SDL_BUTTON_LEFT)
-			{
-				_leftMouseDown = modifier;
-			}
-		}
-		else if (event->type == SDL_MOUSEWHEEL)
-		{
-			if (std::abs(event->wheel.y) > 0) // scroll up
-			{
-				// Put code for handling "scroll up" here!
-				auto const camVec = _target - _position;
-				auto const camMag = glm::length(camVec);
-				auto const camDir = camVec / camMag;
-				auto const deltaVec = camDir * std::abs(event->wheel.preciseY) * (event->wheel.preciseY > 0.0f ? 1.0f : -1.0f);
-				auto const deltaMag = glm::length(deltaVec + _position - _target);
-				if (deltaMag >= _minDistance && deltaMag <= _maxDistance)
-				{
-					_position += deltaVec;
-					_isViewDirty = true;
+	    {
+	        auto const modifier = event->type == SDL_MOUSEBUTTONDOWN ? true : false;
+	        if (event->button.button == SDL_BUTTON_LEFT)
+	        {
+	            _leftMouseDown = modifier;
+	        }
+	    }
+	    else if (event->type == SDL_MOUSEWHEEL)
+	    {
+	        if (std::abs(event->wheel.y) > 0) // scroll
+	        {
+	            {// Put code for handling "scroll up" here!
+					auto position = _transform.GetLocalPosition();
+					
+					auto const camVec = position - _target;
+					auto camMag = glm::length(camVec);
+					auto const camDir = camVec / camMag;
+					
+					auto newMag = camMag + std::abs(event->wheel.preciseY) * (event->wheel.preciseY > 0.0f ? 1.0f : -1.0f);
+					newMag = std::clamp(newMag, _minDistance, _maxDistance);
+
+					position = _target + (newMag * camDir);
+					
+					SetLocalPosition(position);
+					UpdateRotation(camDir);
 				}
-			}
-		}
-	}
-
-	//-------------------------------------------------------------------------------------------------
-
-	void ArcballCamera::CalculateViewMat()
-	{
-		auto const camVec = _target - _position;
-
-		_forward = glm::normalize(camVec);
-		_right = glm::normalize(glm::cross(_forward, Math::UpVec3));
-		_up = glm::normalize(glm::cross(_forward, _right));
-
-		_viewMat = glm::lookAt(_position, _target, _up);
+				_isViewDirty = true;
+	        }
+	    }
 	}
 
 	//-------------------------------------------------------------------------------------------------

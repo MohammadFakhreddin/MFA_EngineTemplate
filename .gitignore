@@ -128,3 +128,12 @@ build-debug/*
 build-debug
 
 CmakeLists.txt.user
+# Build folders and generated files
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/.cache/
+imgui.ini
+# Engine shaders are compiled at build time into the build folder
+*.spv

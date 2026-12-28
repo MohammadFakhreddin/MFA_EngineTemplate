@@ -1,12 +1,13 @@
 #pragma once
 
-#include "BedrockPlatforms.hpp"
-
-#include <vulkan/vulkan.h>
-#include <vector>
+#include <atomic>
 #include <memory>
+#include <thread>
+#include <vector>
+#include <vulkan/vulkan.h>
+#include <string>
 
-namespace MFA
+namespace mfa
 {
 	class RenderPass;
 
@@ -73,9 +74,21 @@ namespace MFA
             DescriptorSetLayoutGroup & operator= (DescriptorSetLayoutGroup && rhs) noexcept = delete;
 
             VkDescriptorSetLayout const descriptorSetLayout;
-
         };
-    
+
+	    // struct DescriptorSetGroup
+	    // {
+	    //     explicit DescriptorSet(VkDescriptorSet descriptorSet_);
+	    //     ~DescriptorSet();
+	    //
+	    //     DescriptorSet(DescriptorSet const &) noexcept = delete;
+	    //     DescriptorSet(DescriptorSet &&) noexcept = delete;
+	    //     DescriptorSet & operator= (DescriptorSet const & rhs) noexcept = delete;
+	    //     DescriptorSet & operator= (DescriptorSet && rhs) noexcept = delete;
+	    //
+	    //     VkDescriptorSet const descriptorSet;
+	    // };
+     //
         struct PipelineGroup
         {
             VkPipelineLayout const pipelineLayout;
@@ -123,6 +136,33 @@ namespace MFA
             Graphic,
             Compute
         };
+
+        struct CommandPoolGroup
+        {
+            VkCommandPool const commandPool;
+            std::atomic<bool> lock {};
+
+            explicit CommandPoolGroup(VkCommandPool commandPool_)
+                : commandPool(commandPool_)
+            {}
+
+            ~CommandPoolGroup();
+        };
+
+	    struct CommandBufferGroup
+	    {
+	        std::vector<VkCommandBuffer> const commandBuffers;
+            CommandPoolGroup & commandPool;
+	        std::thread::id const threadId;
+
+	        explicit CommandBufferGroup(
+	            std::vector<VkCommandBuffer> commandBuffers_,
+	            CommandPoolGroup & commandPool_,
+	            std::thread::id threadId_
+            );
+
+	        ~CommandBufferGroup();
+	    };
 
         struct CommandRecordState
         {

@@ -4,6 +4,7 @@ SamplerState samplerFont : register(s0, space0);
 struct Input
 {
     [[vk::location(0)]] float2 uv : TEXCOORD0;
+    [[vk::location(1)]] float3 color : COLOR;
 };
 
 struct Output
@@ -13,6 +14,10 @@ struct Output
 
 float4 main(Input input) : SV_TARGET
 {
-    float color = textureFont.Sample(samplerFont, input.uv).r;
-    return float4(color.xxx, 1.0);
+    float strength = textureFont.Sample(samplerFont, input.uv).r;
+    if (strength < 0.5)
+    {
+        discard;
+    }
+    return float4(input.color * strength, 1.0);
 }

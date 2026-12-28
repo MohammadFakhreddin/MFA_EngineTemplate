@@ -8,6 +8,12 @@ enable_testing()
 add_subdirectory(glm)
 add_library(glm::glm ALIAS glm)
 
+if(MSVC)
+    target_compile_options(glm::glm PRIVATE /W0)
+else()
+    target_compile_options(glm::glm PRIVATE -w)
+endif()
+
 if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_subdirectory(test)

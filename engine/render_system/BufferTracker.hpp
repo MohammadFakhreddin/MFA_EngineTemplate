@@ -1,10 +1,9 @@
 #pragma once
 
-#include "BedrockAssert.hpp"
-#include "RenderBackend.hpp"
 #include "RenderTypes.hpp"
+#include "BedrockMemory.hpp"
 
-namespace MFA
+namespace mfa
 {
     struct HostVisibleBufferTracker
     {
@@ -21,10 +20,13 @@ namespace MFA
         [[nodiscard]]
         uint8_t * Data();
 
-        RT::BufferGroup const & HostVisibleBuffer();
+        RT::BufferGroup const & HostVisibleBuffer() const;
+
+        [[nodiscard]]
+        bool IsDirty() const {return mDirtyCounter > 0;}
 
     private:
-        
+
         std::shared_ptr<RT::BufferGroup> mBufferGroup;
         int mDirtyCounter = 0;
         std::unique_ptr<Blob> mData {};
@@ -34,6 +36,12 @@ namespace MFA
     struct LocalBufferTracker
     {
     public:
+
+        explicit LocalBufferTracker(
+            std::shared_ptr<RT::BufferGroup> localBuffer,
+            std::shared_ptr<RT::BufferGroup> hostVisibleBuffer,
+            Alias const & data
+        );
 
         explicit LocalBufferTracker(
             std::shared_ptr<RT::BufferGroup> localBuffer,
@@ -53,11 +61,15 @@ namespace MFA
         [[nodiscard]]
         RT::BufferGroup const & LocalBuffer() const;
 
+        [[nodiscard]]
+        bool IsDirty() const {return mLocalDirtyCounter > 0;}
+
     private:
 
         std::shared_ptr<RT::BufferGroup> mLocalBuffer{};
         std::shared_ptr<RT::BufferGroup> mHostVisibleBuffer{};
-        int mDirtyCounter = 0;
+        int mHostVisibleDirtyCounter = 0;
+        int mLocalDirtyCounter = 0;
         std::unique_ptr<Blob> mData {};
     };
 }

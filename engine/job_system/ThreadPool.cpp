@@ -1,29 +1,24 @@
 #include "ThreadPool.hpp"
 
-namespace MFA
+namespace mfa
 {
 
     //-------------------------------------------------------------------------------------------------
 
-    ThreadPool::ThreadPool()
+    ThreadPool::ThreadPool(int threadCount)
     {
         mMainThreadId = std::this_thread::get_id();
-        mNumberOfThreads = static_cast<int>(std::thread::hardware_concurrency() * 0.75f);
+        // mNumberOfThreads = std::max(std::min(4, (int)(std::thread::hardware_concurrency() * 0.5f)), 1);
+        mNumberOfThreads = threadCount;// std::max((int)(std::thread::hardware_concurrency() * 0.5f), 1);
+        // mNumberOfThreads = 1;
         MFA_LOG_INFO("Job system is running on %d threads. Available threads are: %d", mNumberOfThreads, static_cast<int>(std::thread::hardware_concurrency()));
-        if (mNumberOfThreads < 2)
-        {
-            mIsAlive = false;
-        }
-        else
-        {
-            mIsAlive = true;
-            mTasks = std::vector<ThreadSafeQueue<Task>>(mNumberOfThreads);
-        	for (int threadIndex = 0; threadIndex < mNumberOfThreads; threadIndex++)
-            {
-                mThreadObjects.emplace_back(std::make_unique<ThreadObject>(threadIndex, *this));
-            }
-        }
 
+        mIsAlive = true;
+
+        for (int threadIndex = 0; threadIndex < mNumberOfThreads; threadIndex++)
+        {
+            mThreadObjects.emplace_back(std::make_unique<ThreadObject>(threadIndex, *this));
+        }
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -37,6 +32,47 @@ namespace MFA
 
     ThreadPool::~ThreadPool()
     {
+        Terminate();
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    void ThreadPool::AssignTask(Task const &task)
+    {
+        MFA_ASSERT(task != nullptr);
+
+        if (mIsAlive == true)
+        {
+            mThreadObjects[mNextTaskIdx]->AssignTask(task);
+            mNextTaskIdx = (mNextTaskIdx + 1) % mThreadObjects.size();
+        }
+        else
+        {
+            task();
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    void ThreadPool::AssignTask(int threadIdx, Task const &task) const
+    {
+        mThreadObjects[threadIdx % mThreadObjects.size()]->AssignTask(task);
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    void ThreadPool::CancelTasks() const
+    {
+        for (auto const &thread : mThreadObjects)
+        {
+            thread->CancelTasks();
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    void ThreadPool::Terminate()
+    {
         mIsAlive = false;
         for (auto const & thread : mThreadObjects)
         {
@@ -45,24 +81,6 @@ namespace MFA
         for (auto const & thread : mThreadObjects)
         {
             thread->Join();
-        }
-    }
-
-    //-------------------------------------------------------------------------------------------------
-
-    void ThreadPool::AssignTask(Task const & task)
-    {
-        assert(task != nullptr);
-
-        if (mIsAlive == true)
-        {
-            mTasks[mNextTaskIdx].Push(task);
-            mThreadObjects[mNextTaskIdx]->Notify();
-            mNextTaskIdx = (mNextTaskIdx + 1) % mThreadObjects.size();
-        }
-        else
-        {
-            task();
         }
     }
 
@@ -90,14 +108,32 @@ namespace MFA
 
     bool ThreadPool::ThreadObject::AwakeCondition(int idx)
     {
-        return mParent.mTasks[idx].IsEmpty() == false || mParent.mIsAlive == false;
+        return mTasks.IsEmpty() == false || mParent.mIsAlive == false;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    void ThreadPool::ThreadObject::AssignTask(Task const &task)
+    {
+        mTasks.Push(task);
+        Notify();
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    void ThreadPool::ThreadObject::CancelTasks()
+    {
+        mTasks.PopAll();
     }
 
     //-------------------------------------------------------------------------------------------------
 
     void ThreadPool::ThreadObject::Join() const
     {
-        mThread->join();
+        if (mThread->joinable())
+        {
+            mThread->join();
+        }
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -140,11 +176,12 @@ namespace MFA
                 }
             );
             mIsBusy = true;
-            while (mParent.mIsAlive)
+            while (mParent.mIsAlive == true)
             {
                 Task currentTask;
                 bool isEmpty = false;
-                while (mParent.mTasks[mThreadNumber].TryToPop(currentTask, isEmpty) == false);
+
+                while (mTasks.TryToPop(currentTask, isEmpty) == false && isEmpty == false);
                 if (isEmpty == true)
                 {
 	                break;

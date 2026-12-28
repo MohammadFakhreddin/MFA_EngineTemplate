@@ -8,7 +8,7 @@
 #include <functional>
 #include <vector>
 
-namespace MFA
+namespace mfa
 {
 
     class ThreadPool
@@ -17,7 +17,7 @@ namespace MFA
 
         using Task = std::function<void()>;
         
-        explicit ThreadPool();
+        explicit ThreadPool(int threadCount);
         // We can have a threadPool with custom number of threads
 
         ~ThreadPool();
@@ -31,6 +31,12 @@ namespace MFA
         bool IsMainThread() const;
 
         void AssignTask(Task const & task);
+
+        void AssignTask(int threadIdx, Task const & task) const;
+
+        void CancelTasks() const;
+
+        void Terminate();
 
         [[nodiscard]]
         int NumberOfAvailableThreads() const;
@@ -60,6 +66,10 @@ namespace MFA
 
             bool AwakeCondition(int idx);
 
+            void AssignTask(Task const & task);
+
+            void CancelTasks();
+
         private:
 
             void mainLoop();
@@ -73,6 +83,8 @@ namespace MFA
             std::unique_ptr<std::thread> mThread;
 
             std::atomic<bool> mIsBusy = false;
+
+            ThreadSafeQueue<Task> mTasks{};
 
         };
 
@@ -90,7 +102,6 @@ namespace MFA
 
         ThreadSafeQueue<std::string> mExceptions{};
 
-        std::vector<ThreadSafeQueue<Task>> mTasks{};
         int mNextTaskIdx {};
 
         std::thread::id mMainThreadId{};

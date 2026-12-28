@@ -3,63 +3,61 @@
 #include "LogicalDevice.hpp"
 #include "UI.hpp"
 
-namespace MFA
+namespace mfa
 {
 	//-------------------------------------------------------------------------------------------------
 
-	ObserverCamera::ObserverCamera()
-		: PerspectiveCamera()
+	ObserverCamera::ObserverCamera(WindowExtendCallback windowExtendCallback, HasFocusCallback focusCallback)
+		: PerspectiveCamera(std::move(windowExtendCallback), std::move(focusCallback))
 	{
-		LogicalDevice::Instance->SDL_EventSignal.Register([&](SDL_Event* event)->void
+		LogicalDevice::SDL_EventSignal.Register([&](SDL_Event* event)->void{
+    		if (_windowHasFocusCallback() == false)
 			{
-				if (UI::Instance != nullptr && UI::Instance->HasFocus() == true)
-				{
-					_motionButtons = {};
-					_leftMouseDown = false;
-				}
-				else if (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP)
-				{
-					auto modifier = event->type == SDL_KEYDOWN ? 1.0f : -1.0f;
-					
-					if (event->key.keysym.sym == SDLK_w)
-					{
-						_motionButtons.z += 1.0f * modifier;
-					}
-					else if (event->key.keysym.sym == SDLK_s)
-					{
-						_motionButtons.z += -1.0f * modifier;
-					}
-					else if (event->key.keysym.sym == SDLK_d)
-					{
-						_motionButtons.x -= 1.0f * modifier;
-					}
-					else if (event->key.keysym.sym == SDLK_a)
-					{
-						_motionButtons.x += 1.0f * modifier;
-					}
-					else if (event->key.keysym.sym == SDLK_q)
-					{
-						_motionButtons.y -= 1.0f * modifier;
-					}
-					else if (event->key.keysym.sym == SDLK_e)
-					{
-						_motionButtons.y += 1.0f * modifier;
-					}
+				_motionButtons = {};
+				_leftMouseDown = false;
+			}
+			else if (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP)
+			{
+				auto const modifier = event->type == SDL_KEYDOWN ? 1.0f : -1.0f;
 
-					_motionButtons.x = std::clamp(_motionButtons.x, -1.0f, 1.0f);
-					_motionButtons.y = std::clamp(_motionButtons.y, -1.0f, 1.0f);
-					_motionButtons.z = std::clamp(_motionButtons.z, -1.0f, 1.0f);
-				}
-				else if (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP)
+				if (event->key.keysym.sym == SDLK_w)
 				{
-					auto const modifier = event->type == SDL_MOUSEBUTTONDOWN ? true : false;
-					if (event->button.button == SDL_BUTTON_LEFT)
-					{
-						_leftMouseDown = modifier;
-					}
+					_motionButtons.z += -1.0f * modifier;
+				}
+				else if (event->key.keysym.sym == SDLK_s)
+				{
+					_motionButtons.z += +1.0f * modifier;
+				}
+				else if (event->key.keysym.sym == SDLK_d)
+				{
+					_motionButtons.x += +1.0f * modifier;
+				}
+				else if (event->key.keysym.sym == SDLK_a)
+				{
+					_motionButtons.x += -1.0f * modifier;
+				}
+				else if (event->key.keysym.sym == SDLK_q)
+				{
+					_motionButtons.y += +1.0f * modifier;
+				}
+				else if (event->key.keysym.sym == SDLK_e)
+				{
+					_motionButtons.y += -1.0f * modifier;
+				}
+
+				_motionButtons.x = std::clamp(_motionButtons.x, -1.0f, 1.0f);
+				_motionButtons.y = std::clamp(_motionButtons.y, -1.0f, 1.0f);
+				_motionButtons.z = std::clamp(_motionButtons.z, -1.0f, 1.0f);
+			}
+			else if (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP)
+			{
+				auto const modifier = event->type == SDL_MOUSEBUTTONDOWN ? true : false;
+				if (event->button.button == SDL_BUTTON_LEFT)
+				{
+					_leftMouseDown = modifier;
 				}
 			}
-		);
+		});
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -77,23 +75,25 @@ namespace MFA
 			return;
 		}
 
-		auto const uiHasFocus = UI::Instance != nullptr ? UI::Instance->HasFocus() : false;
-
-		if (_leftMouseDown && uiHasFocus == false)
+		if (_leftMouseDown == true && _windowHasFocusCallback() == true)
 		{
 			SDL_ShowCursor(SDL_DISABLE);
 			if (_mouseRelX != 0.0f || _mouseRelY != 0.0f)
 			{
-				auto eulerAngles = _rotation.GetEulerAngles();
+				auto eulerAngles = _transform.GetLocalRotation().GetEulerAngles();
 				auto const rotationDistance = _rotationSpeed * dtSec;
 				eulerAngles.y = eulerAngles.y + rotationDistance * _mouseRelX;    // Reverse for view mat
 				eulerAngles.x = std::clamp(
 					eulerAngles.x - rotationDistance * _mouseRelY,
-					-90.0f,
-					90.0f
+					-180.0f,
+					180.0f
 				);    // Reverse for view mat
-				_rotation.SetEulerAngles(eulerAngles);
-				SetViewDirty();
+				
+				bool changed = _transform.SetEulerAngles(eulerAngles);
+				if (changed == true)
+				{
+					SetViewDirty();
+				}
 			}
 		}
 		else
@@ -108,29 +108,25 @@ namespace MFA
 			auto const moveDistance = _movementSpeed * dtSec;
 			auto const movementVector = motionDirection * moveDistance;
 
-			auto position = _position;
+			auto position = _transform.GetLocalPosition();
 			if (movementVector.z != 0.0f)
 			{
-				// auto const forward = glm::transpose(_rotation.GetMatrix()) * Math::ForwardVec4W0;
-				// position = position + glm::normalize(glm::vec3{ forward }) *  movementVector.z;
-				position = position + _forward *  movementVector.z;
+				position = position + Forward() *  movementVector.z;
 			}
 			if (movementVector.x != 0.0f)
 			{
-				// auto const right = glm::transpose(_rotation.GetMatrix()) * Math::RightVec4W0;
-				// position = position + glm::normalize(glm::vec3{ right }) * movementVector.x;
-				position = position + _right * movementVector.x;
+				position = position + Right() * movementVector.x;
 			}
 			if (movementVector.y != 0.0f)
 			{
-				// auto const up = glm::transpose(_rotation.GetMatrix()) * Math::UpVec4W0;
-				// position = position + glm::normalize(glm::vec3{ up }) * movementVector.y;
-				position = position + _up * movementVector.y;
+				position = position + Up() * movementVector.y;
 			}
 
-			_position = position;
-
-			SetViewDirty();
+			bool changed = _transform.SetLocalPosition(position);
+			if (changed == true)
+			{
+				SetViewDirty();
+			}
 		}
 	}
 
@@ -148,11 +144,11 @@ namespace MFA
 		_mouseX = mouseNewX;
 		_mouseY = mouseNewY;
 
-		auto const uiHasFocus = UI::Instance != nullptr ? UI::Instance->HasFocus() : false;
+		auto const windwHasFocus = _windowHasFocusCallback();
 
-		if (_leftMouseDown == true && uiHasFocus == false)
+		if (_leftMouseDown == true && windwHasFocus == false)
 		{
-			auto const surfaceCapabilities = LogicalDevice::Instance->GetSurfaceCapabilities();
+			auto const surfaceCapabilities = LogicalDevice::GetSurfaceCapabilities();
 			auto const screenWidth = surfaceCapabilities.currentExtent.width;
 			auto const screenHeight = surfaceCapabilities.currentExtent.height;
 
@@ -174,7 +170,7 @@ namespace MFA
 				mousePositionNeedsWarping = true;
 			}
 			if (mousePositionNeedsWarping) {
-				SDL_WarpMouseInWindow(LogicalDevice::Instance->GetWindow(), _mouseX, _mouseY);
+				SDL_WarpMouseInWindow(LogicalDevice::GetWindow(), _mouseX, _mouseY);
 			}
 		}
 
