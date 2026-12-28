@@ -38,9 +38,9 @@ This file is the single source of truth for the work. It is written so that you,
 | `shared/` | Becomes the `mfa::shared` engine module. |
 | Submodule path in projects | `engine/`. |
 
-## Toolchain prerequisite (needed before WP3)
+## Toolchain prerequisite (needed before WP3) — met
 
-C++23 `std::format` needs GCC 13+, and `std::print` needs GCC 14+ (or clang 18+ with libc++ 18, or MSVC 2022 17.7+). The Linux machine (Linux Mint 21.3, based on Ubuntu 22.04) has only g++ 11 and 12 and clang 14. Its repositories have nothing newer, and installing needs `sudo`, which only the user can run:
+C++23 `std::format` needs GCC 13+, and `std::print` needs GCC 14+ (or clang 18+ with libc++ 18, or MSVC 2022 17.7+). The Linux machine (Linux Mint 21.3, based on Ubuntu 22.04) shipped only g++ 11 and 12 and clang 14. **GCC 14.3 is now installed** at `/usr/bin/g++-14`; `std::format` and `std::print` were checked with it. For another machine, the install is:
 
 ```bash
 sudo add-apt-repository ppa:ubuntu-toolchain-r/test
@@ -49,6 +49,10 @@ sudo apt update && sudo apt install g++-14
 ```
 
 WP1 doesn't need it: CMake builds C++23 (`-std=c++2b`) with g++-12 as long as no code uses `<format>` or `<print>`. WP3 introduces those, so it needs g++-14.
+
+A build directory that was configured with g++-12 keeps that compiler: configure it again with `cmake --fresh ... -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_C_COMPILER=gcc-14`.
+
+Starting point for WP3's logging: CrazyTankGame's working tree (uncommitted, 2026-12-28) has a `std::format` logger in `engine/bedrock/BedrockLog.hpp` and `BedrockString.hpp`. It captures the caller with `std::source_location`, checks format strings at compile time, and removes `MFA_STRING_VA` and its 1024-byte buffer. It builds with g++-14 in Debug and passed a test under ASan and UBSan. `BedrockLog.cpp` still writes with `fwrite`; its TODO to switch to `std::print` can now be done.
 
 ## Inventory (surveyed 2026-12-28; don't redo it)
 
@@ -147,7 +151,7 @@ target_link_libraries(MyGame PRIVATE mfa::render mfa::physics2d mfa::gizmos)
 | WP0 | Inventory and this plan | — | **done** | — |
 | WP1 | Engine skeleton in this repo, from Splitter | — | todo | — |
 | WP2 | Structure docs (README, `docs/STRUCTURE.md`, `AGENTS.md`) | WP1 | todo | WP3–WP6 |
-| WP3 | Fix the known bugs once, with tests; switch logging to C++23 `std::format`/`std::print` | WP1, g++-14 installed | todo | WP2, WP5, WP6 |
+| WP3 | Fix the known bugs once, with tests; switch logging to C++23 `std::format`/`std::print` | WP1 (g++-14: installed) | todo | WP2, WP5, WP6 |
 | WP4 | Port Watermill engine features | WP1 | todo | WP2, WP5, WP6 (not WP3: both touch `LogicalDevice`) |
 | WP5 | Port `sound_system` from CrazyTankGame | WP1 | todo | WP2–WP4, WP6 |
 | WP6 | Migrate MFA-3D-Splitter | WP1 | todo | WP2–WP5 |
@@ -253,5 +257,6 @@ Merge `unified-engine` into the default branch of every repo, without squashing,
 
 ## Log
 
+- 2026-12-28 — GCC 14.3 installed (`/usr/bin/g++-14`); `std::format` and `std::print` checked. WP3 now waits only on WP1. CrazyTankGame's in-progress `std::format` logger builds and passes ASan/UBSan tests with it (see the Toolchain section).
 - 2026-12-28 — Decisions recorded: namespace `mfa`, C++23 with `std::format`/`std::print`, `shared/` → `mfa::shared`, submodule at `engine/`. A GCC 14 install is needed before WP3.
 - 2026-12-28 — WP0 done. Surveyed 14 local copies and the user's GitHub repos (via `gh`), picked the base, and wrote this plan. Bugs found by reviewing CrazyTankGame are in `CrazyTankGame/BUGS.md`.
