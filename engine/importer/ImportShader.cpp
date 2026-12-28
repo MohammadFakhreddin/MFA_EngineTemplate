@@ -23,7 +23,7 @@ namespace mfa::Importer
 		}
 		else
 		{
-			MFA_LOG_WARN("Importing shader from path %s failed\n", path.c_str());
+			MFA_LOG_WARN("Importing shader from path {} failed\n", path);
 		}
 		return shader;
 	}
@@ -58,12 +58,10 @@ namespace mfa::Importer
     )
 	{
 		std::string command = "";
-		MFA_STRING(
-			command,
-			"glslc -g -fshader-stage=%s \"%s\" -o \"%s\" -std=450core",
-			stage.c_str(),
-			inputPath.c_str(),
-			outputPath.c_str()
+		command = mfa::String::Format("glslc -g -fshader-stage={} \"{}\" -o \"{}\" -std=450core",
+			stage,
+			inputPath,
+			outputPath
 		);
 		auto const result = std::system(command.c_str());
 		return result == 0;

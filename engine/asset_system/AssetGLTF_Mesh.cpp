@@ -80,7 +80,7 @@ namespace mfa::Asset::GLTF
                     subMesh.maskPrimitives.emplace_back(&primitive);
                     break;
                 default:
-                    MFA_LOG_ERROR("Unhandled primitive alpha mode detected %d", static_cast<int>(primitive.alphaMode));
+                    MFA_LOG_ERROR("Unhandled primitive alpha mode detected {}", static_cast<int>(primitive.alphaMode));
                     break;
                 }
             }

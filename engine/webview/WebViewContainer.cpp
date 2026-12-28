@@ -1097,7 +1097,7 @@ void WebViewContainer::OnReload(litehtml::position clip)
         }
         catch (const std::exception& e)
         {
-            MFA_LOG_WARN("Failed to parse body width and height: %s", e.what());
+            MFA_LOG_WARN("Failed to parse body width and height: {}", e.what());
         }
     }
 

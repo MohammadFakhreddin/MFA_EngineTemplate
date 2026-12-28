@@ -26,17 +26,17 @@ namespace mfa
     {
         if (flags & VK_DEBUG_REPORT_ERROR_BIT_EXT)
         {
-            MFA_LOG_ERROR("Message code: %d\nMessage: %s\nLocation: %d\n", message_code, message, static_cast<int>(location));
+            MFA_LOG_ERROR("Message code: {}\nMessage: {}\nLocation: {}\n", message_code, message, static_cast<int>(location));
             MFA_ASSERT(false);
             return true;
         }
         else if (flags & VK_DEBUG_REPORT_WARNING_BIT_EXT)
         {
-            MFA_LOG_WARN("Message code: %d\nMessage: %s\nLocation: %d\n", message_code, message, static_cast<int>(location));
+            MFA_LOG_WARN("Message code: {}\nMessage: {}\nLocation: {}\n", message_code, message, static_cast<int>(location));
         }
         else
         {
-            MFA_LOG_INFO("Message code: %d\nMessage: %s\nLocation: %d\n", message_code, message, static_cast<int>(location));
+            MFA_LOG_INFO("Message code: {}\nMessage: {}\nLocation: {}\n", message_code, message, static_cast<int>(location));
         }
         return false;
     }
@@ -207,7 +207,7 @@ namespace mfa
             message += _physicalDeviceFeatures.sampleRateShading ? "True" : "False";
             message += "\nSampler anisotropy support: ";
             message += _physicalDeviceFeatures.samplerAnisotropy ? "True" : "False";
-            MFA_LOG_INFO("%s", message.c_str());
+            MFA_LOG_INFO("{}", message);
         }
 
         // Find surface capabilities
@@ -217,7 +217,7 @@ namespace mfa
         _maxFramePerFlight = _swapChainImageCount;//std::min(3u, _swapChainImageCount);
 
         MFA_LOG_INFO(
-            "ScreenWidth: %d \nScreenHeight: %d",
+            "ScreenWidth: {} \nScreenHeight: {}",
             _surfaceCapabilities.currentExtent.width,
             _surfaceCapabilities.currentExtent.height
         );

@@ -115,7 +115,7 @@ namespace mfa::Importer
                     outImageData.format = Format::UNCOMPRESSED_UNORM_R8G8B8A8_LINEAR;
                     outImageData.components = 4;
                     break;
-                default: MFA_LOG_WARN("Unhandled component count: %d", outImageData.stbi_components);
+                default: MFA_LOG_WARN("Unhandled component count: {}", outImageData.stbi_components);
                 }
             }
             MFA_ASSERT(outImageData.components >= static_cast<uint32_t>(outImageData.stbi_components));

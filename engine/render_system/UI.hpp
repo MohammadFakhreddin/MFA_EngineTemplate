@@ -97,7 +97,7 @@ namespace mfa
 	                        ImGui::Separator();
 	                    }
 	                    std::string elementTitle;
-	                    MFA_STRING(elementTitle, "%s %d", element, idx);
+	                    elementTitle = mfa::String::Format("{} {}", element, idx);
 	                    if (ImGui::TreeNode(elementTitle.c_str()))
 	                    {
 	                        DrawElement(idx, list[idx]);

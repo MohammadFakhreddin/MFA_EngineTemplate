@@ -1,5 +1,8 @@
 #include "BedrockString.hpp"
 
+#include <algorithm>
+#include <cctype>
+
 namespace mfa::String
 {
     // https://en.cppreference.com/w/cpp/string/byte/tolower

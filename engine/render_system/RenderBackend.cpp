@@ -94,7 +94,7 @@ namespace mfa::RenderBackend
                 static_cast<int>(result)
             );
             auto const message = std::string(buffer, length);
-            MFA_LOG_ERROR("%s", message.c_str());
+            MFA_LOG_ERROR("{}", message);
         }
     }
 
@@ -114,7 +114,7 @@ namespace mfa::RenderBackend
     {
         std::string error = SDL_GetError();
         if (error.empty() == false) {
-            MFA_LOG_ERROR("SDL Error: %s", error.c_str());
+            MFA_LOG_ERROR("SDL Error: {}", error);
         }
     }
 
@@ -151,7 +151,7 @@ namespace mfa::RenderBackend
             if (supportedLayers.contains(layer)) {
                 result.emplace_back(layer);
             } else {
-                MFA_LOG_WARN("Layer %s is not supported by this device.", layer);
+                MFA_LOG_WARN("Layer {} is not supported by this device.", layer);
             }
         }
         return result;
@@ -192,7 +192,7 @@ namespace mfa::RenderBackend
             if (supportedExtension.contains(extension)) {
                 result.emplace_back(extension);
             } else {
-                MFA_LOG_WARN("Extension %s is not supported by this device.", extension);
+                MFA_LOG_WARN("Extension {} is not supported by this device.", extension);
             }
         }
         return result;
@@ -240,7 +240,7 @@ namespace mfa::RenderBackend
             }
             else
             {
-                MFA_LOG_WARN("Extension %s is not supported by this device.", extension);
+                MFA_LOG_WARN("Extension {} is not supported by this device.", extension);
             }
         }
         return result;
@@ -432,7 +432,7 @@ namespace mfa::RenderBackend
 
 
             /*MFA_LOG_INFO(
-                "Device number %d\nName: %s\nApi version: %d.%d.%d"
+                "Device number {}\nName: {}\nApi version: {}.{}.{}"
                 , i
                 , properties.deviceName
                 , VK_VERSION_MAJOR(properties.apiVersion)
@@ -465,7 +465,7 @@ namespace mfa::RenderBackend
 
         result.maxSampleCount = ComputeMaxUsableSampleCount(result.physicalDeviceProperties);
 
-        MFA_LOG_INFO("Selected device name: %s", result.physicalDeviceProperties.deviceName);
+        MFA_LOG_INFO("Selected device name: {}", result.physicalDeviceProperties.deviceName);
 
         return result;
 
@@ -568,7 +568,7 @@ namespace mfa::RenderBackend
             queueFamilies.data()
         );
 
-        MFA_LOG_INFO("physical device has %d queue families.", queueFamilyCount);
+        MFA_LOG_INFO("physical device has {} queue families.", queueFamilyCount);
 
         for (uint32_t queueIndex = 0; queueIndex < queueFamilyCount; queueIndex++)
         {
@@ -1001,7 +1001,7 @@ namespace mfa::RenderBackend
         auto const errorMessage = SDL_GetError();
         if (strlen(errorMessage) > 0)
         {
-            MFA_LOG_WARN("Error: %s", errorMessage);
+            MFA_LOG_WARN("Error: {}", errorMessage);
         }
 
     	outWidth = DM.w;

@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdexcept>
 #include <cassert>
+#include <format>
+#include <source_location>
+#include <string>
 
 #ifdef __PLATFORM_WIN__
 
@@ -25,7 +28,6 @@
 
 #define MFA_REQUIRE(condition)          if(!(condition)) {MFA_CRASH("Condition failed");}; MFA_ASSUME(condition)
 
-#define MFA_CRASH(message, ...)         MFA_LOG_ERROR(message __VA_OPT__(,) __VA_ARGS__); throw std::runtime_error(message)
 
 
 #else
@@ -40,12 +42,20 @@
 
 #define MFA_REQUIRE(condition)          if(!(condition)) {MFA_CRASH("Condition failed");};
 
-#define MFA_CRASH(message, ...)         throw std::runtime_error(message)// TODO MFA_LOG_ERROR(message __VA_OPT__(,) __VA_ARGS__); throw std::runtime_error(message)
 
 
 #endif
 
-#define MFA_NOT_IMPLEMENTED_YET(who)    MFA_LOG_ERROR(who); throw std::runtime_error("Method not implemented by " + std::string(who))
+// Logs the formatted message as an error and throws it as std::runtime_error, on every platform and build type:
+// MFA_CRASH("Missing file {}", path).
+#define MFA_CRASH(...)                                                                                  \
+    do {                                                                                                \
+        std::string const mfaCrashMessage_ = std::format(__VA_ARGS__);                                  \
+        mfa::Log::Print(mfa::Log::Level::Error, std::source_location::current(), mfaCrashMessage_);     \
+        throw std::runtime_error(mfaCrashMessage_);                                                     \
+    } while (false)
+
+#define MFA_NOT_IMPLEMENTED_YET(who)    MFA_CRASH("Method not implemented by {}", who)
 
 bool constexpr MFA_VERIFY(bool const condition) {
     if (condition) {

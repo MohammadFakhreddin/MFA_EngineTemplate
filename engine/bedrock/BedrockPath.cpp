@@ -55,14 +55,14 @@ mfa::Path::Path()
 		nameFileout.close();
 	    if (LogCalledOnce == false)
 	    {
-	        MFA_LOG_INFO("Override asset path is %s", mAssetPath.c_str());
+	        MFA_LOG_INFO("Override asset path is {}", mAssetPath);
 	    }
 	}
 	else
 	{
 	    if (LogCalledOnce == false)
 	    {
-	        MFA_LOG_INFO("No override found, using the default directory: %s", mAssetPath.c_str());
+	        MFA_LOG_INFO("No override found, using the default directory: {}", mAssetPath);
 	    }
 	}
 

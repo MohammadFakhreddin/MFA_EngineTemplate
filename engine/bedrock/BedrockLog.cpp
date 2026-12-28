@@ -1,100 +1,39 @@
 #include "BedrockLog.hpp"
 
-#include "BedrockAssert.hpp"
+#include <cassert>
+#include <cstdio>
+#include <print>
 
-namespace mfa::Log {
-    void Debug(char const * message, ...)
+namespace mfa::Log
+{
+    void Print(Level const level, std::source_location const & location, std::string_view const message)
     {
-    #ifdef MFA_DEBUG
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-        
-        printf("\n-----------DEBUG------------\n%s\n---------------------------\n", displayMessage.c_str());
-    #endif
+        static constexpr char const * levelNames[] = {"DEBUG", "INFO", "WARN", "ERROR"};
+
+        std::print(
+            stdout,
+            "\n-----------{}------------\nFile: {}\nLine: {}\nFunction: {}\n{}\n---------------------------\n",
+            levelNames[static_cast<int>(level)],
+            location.file_name(),
+            location.line(),
+            location.function_name(),
+            message
+        );
+        if (level == Level::Error)
+        {
+            std::fflush(stdout);
+        }
     }
 
-    void Info(char const * message, ...)
+    void Write(Level const level, std::source_location const & location, std::string_view const message)
     {
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-        
-        printf("\n-----------INFO------------\n%s\n---------------------------\n", displayMessage.c_str());
+        Print(level, location, message);
+#ifdef MFA_DEBUG
+        if (level == Level::Error)
+        {
+            assert(false);
+        }
+#endif
     }
 
-    void Warn(char const * message, ...)
-    {
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-        
-        printf("\n-----------WARN------------\n%s\n---------------------------\n", displayMessage.c_str());
-    }
-
-    void Error(char const * message, ...)
-    {
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-
-        printf("\n-----------ERROR------------\n%s\n---------------------------\n", displayMessage.c_str());
-    }
-
-    void _Debug(char const * file, int line, char const * function, char const * message, ...)
-    {
-    #ifdef MFA_DEBUG
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-
-        printf("\n-----------DEBUG------------\nFile: %s\nLine: %d\nFunction: %s\n%s\n---------------------------\n", file, line, function, displayMessage.c_str());
-    #endif
-    }
-
-    void _Info(char const * file, int line, char const * function, char const * message, ...)
-    {
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-        
-        printf("\n-----------INFO------------\nFile: %s\nLine: %d\nFunction: %s\n%s\n---------------------------\n", file, line, function, displayMessage.c_str());
-    }
-
-    void _Warn(char const * file, int line, char const * function, char const * message, ...)
-    {
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-        
-        printf("\n-----------WARN------------\nFile: %s\nLine: %d\nFunction: %s\n%s\n---------------------------\n", file, line, function, displayMessage.c_str());
-    }
-
-    void _Error(char const * file, int line, char const * function, char const * message, ...)
-    {
-        va_list args;
-        va_start(args, message);
-        std::string displayMessage {};
-        MFA_STRING_VA(displayMessage, message, args);
-        va_end(args);
-        
-        printf("\n-----------ERROR------------\nFile: %s\nLine: %d\nFunction: %s\n%s\n---------------------------\n", file, line, function, displayMessage.c_str());
-    #ifdef MFA_DEBUG
-        assert(false);
-    #endif
-    }
-};
+} // namespace mfa::Log

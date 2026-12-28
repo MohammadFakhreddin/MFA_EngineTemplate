@@ -612,7 +612,7 @@ namespace mfa::Importer
                             {
                                 return AlphaMode::Mask;
                             }
-                            MFA_LOG_ERROR("Unhandled format detected: %s", material.alphaMode.c_str());
+                            MFA_LOG_ERROR("Unhandled format detected: {}", material.alphaMode);
                             return AlphaMode::Invalid;
                         }();
                         doubleSided = material.doubleSided;
@@ -1148,16 +1148,16 @@ namespace mfa::Importer
             }
             else
             {
-                MFA_CRASH("ImportGLTF format is not support: %s", extension.c_str());
+                MFA_CRASH("ImportGLTF format is not support: {}", extension);
             }
 
             if (error.empty() == false)
             {
-                MFA_LOG_ERROR("ImportGltf Error: %s", error.c_str());
+                MFA_LOG_ERROR("ImportGltf Error: {}", error);
             }
             if (warning.empty() == false)
             {
-                MFA_LOG_WARN("ImportGltf Warning: %s", warning.c_str());
+                MFA_LOG_WARN("ImportGltf Warning: {}", warning);
             }
             if (success)
             {

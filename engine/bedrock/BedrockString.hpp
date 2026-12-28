@@ -1,52 +1,36 @@
 #pragma once
 
-#include <string>
+#include <format>
+#include <iterator>
 #include <regex>
-#include <stdarg.h>
 #include <sstream>
+#include <string>
+#include <utility>
 #include <vector>
-
-#define MFA_STRING(variable, format, ...)           \
-{                                                   \
-    char charBufer[1024] {};                        \
-    auto const strLength = sprintf(                 \
-        charBufer,                                  \
-        format,                                     \
-        __VA_ARGS__                                 \
-    );                                              \
-    variable.assign(charBufer, strLength);          \
-}                                                   \
-
-#define MFA_STRING_VA(variable, format, ...)        \
-{                                                   \
-	char charBufer[1024]{};                         \
-	auto const strLength = vsnprintf(               \
-	    charBufer,                                  \
-		1024,                                       \
-		format,                                     \
-	    __VA_ARGS__                                 \
-	);                                              \
-	variable.assign(charBufer, strLength);          \
-}                                                   \
-
-#define MFA_APPEND(variable, format, ...)           \
-{                                                   \
-    char charBufer[1024] {};                        \
-    auto const strLength = sprintf(                 \
-        charBufer,                                  \
-        format,                                     \
-        __VA_ARGS__                                 \
-    );                                              \
-    variable.append(charBufer, strLength);          \
-}                                                   \
 
 namespace mfa::String
 {
+    // Formats the arguments into a new string with std::format syntax: Format("{} has {:.1f} hp", name, hp).
+    // The format string is checked at compile time.
+    template <typename... Args>
+    [[nodiscard]]
+    std::string Format(std::format_string<Args...> format, Args &&... args)
+    {
+        return std::format(format, std::forward<Args>(args)...);
+    }
+
+    // Appends the formatted arguments to the end of outString.
+    template <typename... Args>
+    void Append(std::string & outString, std::format_string<Args...> format, Args &&... args)
+    {
+        std::format_to(std::back_inserter(outString), format, std::forward<Args>(args)...);
+    }
+
     // https://en.cppreference.com/w/cpp/string/byte/tolower
     [[nodiscard]]
     std::string ToLowerCase(std::string s);
 
     [[nodiscard]]
     std::vector<std::string> Split(std::string const & text, std::string const & separator);
-    
-}
+
+} // namespace mfa::String
