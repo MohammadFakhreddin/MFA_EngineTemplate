@@ -21,14 +21,16 @@ if(MFA_IS_TOP_LEVEL)
     endif()
 endif()
 
-# C++23 (std::format, std::print). The standard travels to every target that links an engine module.
+# C++23. The standard travels to every target that links an engine module. GCC 13 is the oldest compiler with
+# std::format (MinGW-w64 GCC 13 builds on Windows); the logger uses std::print where the library has it (GCC 14+).
 if(NOT DEFINED CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD LESS 23)
     set(CMAKE_CXX_STANDARD 23)
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
-    message(FATAL_ERROR "The MFA engine needs GCC 14 or newer for C++23 <print> (found ${CMAKE_CXX_COMPILER_VERSION}). "
-        "Configure with -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14.")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+    message(FATAL_ERROR "The MFA engine needs GCC 13 or newer for C++23 <format> (found ${CMAKE_CXX_COMPILER_VERSION}). "
+        "On Ubuntu 22.04 / Mint 21: sudo add-apt-repository ppa:ubuntu-toolchain-r/test && sudo apt install g++-14, "
+        "then configure with -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14.")
 endif()
 
 #################################################################################
