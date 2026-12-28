@@ -152,7 +152,7 @@ Optional modules are on by default only when the engine is the top-level project
 |---|---|---|---|---|
 | WP0 | Inventory and this plan | — | **done** | — |
 | WP1 | Engine skeleton in this repo, from Splitter | — | **done** | — |
-| WP2 | Structure docs (README, `docs/STRUCTURE.md`, `AGENTS.md`) | WP1 | todo | WP3–WP6 |
+| WP2 | Structure docs (README, `docs/STRUCTURE.md`, `AGENTS.md`) | WP1 | **done** | WP3–WP6 |
 | WP3 | Fix the known bugs once, with tests; switch logging to C++23 `std::format`/`std::print` | WP1 (g++-14: installed) | **in progress:** logging done, bug fixes todo | WP2, WP5, WP6 |
 | WP4 | Port Watermill engine features | WP1 | **in progress:** ported, example todo | WP2, WP5, WP6 (not WP3: both touch `LogicalDevice`) |
 | WP5 | Port `sound_system` from CrazyTankGame | WP1 | **in progress:** ported, example todo | WP2–WP4, WP6 |
@@ -170,7 +170,7 @@ Optional modules are on by default only when the engine is the top-level project
 
 | Repo | Branch | Head | Engine pin | Local worktree |
 |---|---|---|---|---|
-| MFA_EngineTemplate | `unified-engine` | b55a6da | — | the main checkout |
+| MFA_EngineTemplate | `unified-engine` | b55a6da is the last code change; later commits are docs | — | the main checkout |
 | MFA-3D-Splitter | `unified-engine` | 58266e4 | b55a6da | `MFA-3D-Splitter-unified` |
 | MFA_Engine_V.2.0.0 (VolumetricCloud) | `unified-engine` | 0b6425b | b55a6da | `VolumetricCloud-unified` |
 | Watermill | `unified-engine` | 9333717 | b55a6da | `Watermill-unified` |
@@ -288,6 +288,7 @@ Merge `unified-engine` into the default branch of every repo, without squashing,
 
 ## Log
 
+- 2026-12-28 — WP2 done: new `README.md`, `docs/STRUCTURE.md`, `docs/ADDING_EXAMPLES_AND_TESTS.md` and `AGENTS.md` (the last two adapted from MFA_Engine_V.2.0.0). A throwaway project set up from the README alone (gizmos + physics2d) configured, fetched only the submodules it needs, built and found both asset roots.
 - 2026-12-28 — Splitter and MFA_Engine_V.2.0.0 moved to engine b55a6da (58266e4, 0b6425b). Both build in Debug and Release; the Splitter CLI output is unchanged and every app runs without validation errors.
 - 2026-12-28 — WP11 done: Watermill `unified-engine` @ 9333717 uses the engine submodule. TimeShift builds in Debug and Release and runs without validation errors. The engine gained `Math::RightVec2`/`UpVec2`, a `vec2` `MoveTowards` and `JsonUtils::TryGetArray` for it (b55a6da).
 - 2026-12-28 — WP5 ported (0b2a568): `mfa::sound` from CrazyTankGame, with SDL2_mixer as a submodule. Example still to do.
