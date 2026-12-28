@@ -5,6 +5,7 @@
 #include "BedrockPlatforms.hpp"
 #include "RenderBackend.hpp"
 #include "RenderTypes.hpp"
+#include "ScopeLock.hpp"
 
 #include <thread>
 
@@ -339,15 +340,8 @@ namespace mfa
                 .swapChain = VK_NULL_HANDLE,
             };
 
-            {
-                _renderTasks.PopAll();
-
-                while (_pRenderTasks.empty() == false)
-                {
-                    auto task = _pRenderTasks.front();
-                    _pRenderTasks.pop();
-                }
-            }
+            // Queued render tasks are dropped, not run.
+            Internal_CleanRenderTasks();
 
             RB::EndAndSubmitSingleTimeCommand(_vkDevice, *GetGraphicCommandPool(), GetGraphicQueue(), commandBuffer);
         }
@@ -797,6 +791,65 @@ namespace mfa
 
     //-------------------------------------------------------------------------------------------------
 
+    void LogicalDevice::CleanRenderTasks()
+    {
+        if (_instance == nullptr)
+        {
+            MFA_LOG_WARN("Logical device does not exist, cannot clean render tasks");
+            return;
+        }
+        _instance->Internal_CleanRenderTasks();
+    }
+
+    void LogicalDevice::Internal_CleanRenderTasks()
+    {
+        _renderTasks.PopAll();
+        _pRenderTasks = {};
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
+    void LogicalDevice::ScheduleForDestruction(RT::CommandBufferGroup & commandBufferGroup)
+    {
+        // Without a device there is nothing to free: the command pools release their buffers with the device.
+        if (_instance == nullptr)
+        {
+            return;
+        }
+        _instance->Internal_ScheduleForDestruction(commandBufferGroup);
+    }
+
+    void LogicalDevice::Internal_ScheduleForDestruction(RT::CommandBufferGroup & commandBufferGroup)
+    {
+        _pendingCommandBuffers.emplace_back(PendingCommandBuffer{
+            .commandBuffers = commandBufferGroup.commandBuffers,
+            .commandPool = &commandBufferGroup.commandPool,
+            .lifeTime = GetMaxFramePerFlight() + 1,
+        });
+    }
+
+    void LogicalDevice::Internal_DestroyPendingCommandBuffers()
+    {
+        for (int i = static_cast<int>(_pendingCommandBuffers.size()) - 1; i >= 0; --i)
+        {
+            auto & pending = _pendingCommandBuffers[i];
+            pending.lifeTime -= 1;
+            if (pending.lifeTime <= 0 && TryLock(pending.commandPool->lock) == true)
+            {
+                RB::DestroyCommandBuffers(
+                    _vkDevice,
+                    *pending.commandPool,
+                    pending.commandBuffers.size(),
+                    pending.commandBuffers.data()
+                );
+                Unlock(pending.commandPool->lock);
+                _pendingCommandBuffers.erase(_pendingCommandBuffers.begin() + i);
+            }
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+
     VkCommandBuffer LogicalDevice::GetComputeCommandBuffer(RT::CommandRecordState const& recordState)
     {
         return _instance != nullptr ? _instance->Internal_GetComputeCommandBuffer(recordState) : VK_NULL_HANDLE;
@@ -902,6 +955,7 @@ namespace mfa
                     }
                 }
             }
+            Internal_DestroyPendingCommandBuffers();
         }
     }
 

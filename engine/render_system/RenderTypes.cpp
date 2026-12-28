@@ -145,28 +145,9 @@ namespace mfa::RenderTypes
 
     CommandBufferGroup::~CommandBufferGroup()
 	{
-	    CommandPoolGroup * myCommandPool = &commandPool;
-	    std::shared_ptr<int> counter = std::make_shared<int>(LogicalDevice::GetMaxFramePerFlight() + 1);
-	    LogicalDevice::AddRenderTask([commandBuffers = commandBuffers, myCommandPool, counter](CommandRecordState const & recordState)->bool
-        {
-            (*counter) -= 1;
-            if ((*counter) <= 0)
-            {
-                if (TryLock(myCommandPool->lock) == true)
-                {
-                    RB::DestroyCommandBuffers(
-                        LogicalDevice::GetVkDevice(),
-                        *myCommandPool,
-                        commandBuffers.size(),
-                        commandBuffers.data()
-                    );
-                    Unlock(myCommandPool->lock);
-                    // Releasing the update
-                    return false;
-                }
-            }
-            return true;
-        });
+	    // Freed by the logical device once no frame in flight uses them. This used to be a render task, which
+	    // CleanRenderTasks (level switches) dropped together with the buffers it was meant to free.
+	    LogicalDevice::ScheduleForDestruction(*this);
 	}
 
     //-------------------------------------------------------------------------------------------------

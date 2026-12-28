@@ -171,7 +171,20 @@ namespace mfa
         using RenderTask = std::function<bool(RT::CommandRecordState & recordState)>;
         static void AddRenderTask(RenderTask renderTask);
 
+        // Drops every queued render task without running it, for example when a level is unloaded.
+        static void CleanRenderTasks();
+
+        // Frees the group's command buffers once no frame in flight can still use them
+        // (called by ~CommandBufferGroup).
+        static void ScheduleForDestruction(RT::CommandBufferGroup & commandBufferGroup);
+
     private:
+
+        void Internal_CleanRenderTasks();
+
+        void Internal_ScheduleForDestruction(RT::CommandBufferGroup & commandBufferGroup);
+
+        void Internal_DestroyPendingCommandBuffers();
 
         void OnResizeEvent(SDL_Event * event);
 
@@ -279,6 +292,15 @@ namespace mfa
 
         ThreadSafeQueue<RenderTask> _renderTasks{};
         std::queue<RenderTask> _pRenderTasks{};
+
+        // Command buffers whose group was destroyed; freed after GetMaxFramePerFlight() + 1 frames.
+        struct PendingCommandBuffer
+        {
+            std::vector<VkCommandBuffer> commandBuffers;
+            RT::CommandPoolGroup * commandPool;
+            int lifeTime {};
+        };
+        std::vector<PendingCommandBuffer> _pendingCommandBuffers{};
 
         inline static LogicalDevice * _instance {};
     };
