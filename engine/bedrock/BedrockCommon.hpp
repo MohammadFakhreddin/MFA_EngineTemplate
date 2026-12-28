@@ -64,6 +64,31 @@ type const & Get##variable() const                              \
 protected:                                                      \
 
 
+// Like MFA_VARIABLE3, and also calls onGet() before returning the value, so a getter can refresh a lazily computed
+// value (for example a collider's size from its transform).
+#define MFA_VARIABLE4(variable, type, default, onSet, onGet, pre)   \
+protected:                                                          \
+type pre##variable = default;                                       \
+public:                                                             \
+bool Set##variable(type value)                                      \
+{                                                                   \
+    if (pre##variable == value)                                     \
+    {                                                               \
+        return false;                                               \
+    }                                                               \
+    pre##variable = value;                                          \
+    onSet();                                                        \
+    return true;                                                    \
+}                                                                   \
+[[nodiscard]]                                                       \
+type const & Get##variable()                                        \
+{                                                                   \
+    onGet();                                                        \
+    return pre##variable;                                           \
+}                                                                   \
+protected:                                                          \
+
+
 #define MFA_PARALLEL_BLOCK(size)                                                                        \
 auto const threadNumber = omp_get_thread_num();                                                         \
 auto const threadCount = omp_get_num_threads();                                                         \

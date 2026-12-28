@@ -176,6 +176,14 @@ namespace mfa
 
 	//-------------------------------------------------------------------------------------------------
 
+	void Transform::SetGlobalPosition(glm::vec3 const & newPosition)
+	{
+		auto const difference = newPosition - GlobalPosition();
+		SetLocalPosition(GetLocalPosition() + difference);
+	}
+
+	//-------------------------------------------------------------------------------------------------
+
 	Rotation const &Transform::GlobalRotation()
     {
         if (mGlobalRotationDirty == true)
@@ -240,6 +248,8 @@ namespace mfa
 		{
 			child->SetGlobalTransformDirty();
 		}
+
+		DirtyListener.Emit();
 	}
 
 	//-------------------------------------------------------------------------------------------------

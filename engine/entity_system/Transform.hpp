@@ -2,6 +2,7 @@
 
 #include "BedrockRotation.hpp"
 #include "BedrockCommon.hpp"
+#include "BedrockSignal.hpp"
 
 #include <string>
 #include <set>
@@ -47,6 +48,12 @@ namespace mfa
 
         [[nodiscard]]
         glm::vec3 const & GlobalPosition();
+
+        // Moves the transform so its global position becomes newPosition (changes the local position).
+        void SetGlobalPosition(glm::vec3 const & newPosition);
+
+        // Emitted whenever the global transform becomes dirty, for example so a collider can follow it.
+        Signal<> DirtyListener;
 
         [[nodiscard]]
         Rotation const & GlobalRotation();
