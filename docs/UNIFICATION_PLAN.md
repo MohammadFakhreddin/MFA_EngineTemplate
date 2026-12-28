@@ -6,7 +6,7 @@ This file is the single source of truth for the work. It is written so that you,
 
 ## How to resume
 
-1. Read **Decisions** and **Open questions** below.
+1. Read **Decisions** and **Toolchain prerequisite** below.
 2. In the **Work packages** table, pick the first package whose status is `todo` and whose dependencies are all `done`. Packages marked *parallel-safe* can run at the same time in separate sessions.
 3. Work on the package's branch, inside a git worktree, so nobody's checkout or uncommitted work is touched (see **Rules**).
 4. When it's finished, set its status to `done`, add a line to the **Log**, then commit and push this file together with the work.
