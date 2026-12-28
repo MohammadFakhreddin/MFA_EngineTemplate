@@ -30,8 +30,9 @@ This file is the single source of truth for the work. It is written so that you,
 | Base code | MFA-3D-Splitter's engine @ `4795d13`, the newest copy (Dec 2026). |
 | Repo layout | One repo. Modules are separate CMake targets, and a project links only the ones it needs. |
 | How projects consume it | A git submodule plus `add_subdirectory`. Examples and tests build only when the engine is the top-level project. |
-| First consumers | MFA-3D-Splitter, VolumetricCloud, CrazyTankGame, Watermill. Watermill comes last, after its game is wrapped up. |
-| Order | Unify the core first. Watermill's game wrap-up and tool harvesting come after it (WP9–WP11). |
+| First consumers | MFA-3D-Splitter, VolumetricCloud, CrazyTankGame, Watermill. |
+| Order | Unify the core first. Watermill was first planned last, after its game wrap-up; on 2026-12-28 the user asked to move every project onto the latest engine, so Watermill was migrated (WP11) and its wrap-up and tool harvesting (WP9, WP10) now happen on the unified engine. |
+| Optional modules | `physics2d`, `gizmos`, `webview`, `shared` and `sound` are optional: a project turns on only what it uses. |
 | Permissions | Claude may build, commit and push on `unified-engine` branches. |
 | Namespace | `mfa`, as in the base. Each project renames `MFA::` → `mfa::` when it's migrated. There is no `MFA` alias. |
 | Language standard | **C++23.** Logging and string formatting move to `std::format` / `std::print` with `"{}"` syntax. The printf-style `MFA_LOG_*("%d")` macros and `MFA_STRING*` go away. |
@@ -48,11 +49,9 @@ sudo apt update && sudo apt install g++-14
 # then configure with:  -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_C_COMPILER=gcc-14
 ```
 
-WP1 doesn't need it: CMake builds C++23 (`-std=c++2b`) with g++-12 as long as no code uses `<format>` or `<print>`. WP3 introduces those, so it needs g++-14.
+The engine's CMake stops with an error on GCC older than 13. GCC 13 has `std::format` but not `std::print`, so `BedrockLog.cpp` falls back to `fwrite` when `__cpp_lib_print` is missing. That keeps Splitter's MinGW (GCC 13) Windows build working.
 
 A build directory that was configured with g++-12 keeps that compiler: configure it again with `cmake --fresh ... -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_C_COMPILER=gcc-14`.
-
-Starting point for WP3's logging: CrazyTankGame's working tree (uncommitted, 2026-12-28) has a `std::format` logger in `engine/bedrock/BedrockLog.hpp` and `BedrockString.hpp`. It captures the caller with `std::source_location`, checks format strings at compile time, and removes `MFA_STRING_VA` and its 1024-byte buffer. It builds with g++-14 in Debug and passed a test under ASan and UBSan. `BedrockLog.cpp` still writes with `fwrite`; its TODO to switch to `std::print` can now be done.
 
 ## Inventory (surveyed 2026-12-28; don't redo it)
 
@@ -61,8 +60,7 @@ Starting point for WP3's logging: CrazyTankGame's working tree (uncommitted, 202
 | Copy (local path under ~/Desktop/Projects) | Remote | Branch @ commit | Engine last changed | Notes |
 |---|---|---|---|---|
 | MFA-3D-Splitter | MFA-3D-Splitter (public) | main @ 4795d13 | 2026-12-10 | **Base.** `bedrock/` is at the top level; has `webview/` and `shared/`; namespace `mfa`. |
-| *(GitHub only)* | MFA_Engine_V.2.0.0 (public) | main @ 06430b5 | 2026-10-24 | Splitter's parent: 18/20 bedrock files and 30/31 render files are identical. Has the boids, empty_app and shell_texturing samples, and the `AGENTS.md` rules. |
-| MFA_Engine_V.2.0.0 *(folder name)* | **VolumetricCloud** (private) | main @ 5a9a672 | 2026-03-29 | Despite the folder name, this is VolumetricCloud. Namespace `MFA`. |
+| MFA_Engine_V.2.0.0 | MFA_Engine_V.2.0.0 (public; formerly named **VolumetricCloud**, and GitHub still redirects the old name) | main @ 06430b5 on GitHub; the local folder's main is at 5a9a672, 7 commits behind | 2026-10-24 | One repo, not two. Splitter's parent: 18/20 bedrock files and 30/31 render files are identical. Has the boids, empty_app and shell_texturing samples, and the `AGENTS.md` rules. The local folder has 4 uncommitted files of the user's. |
 | Watermill | Watermill (public) | physics @ 007f056 | 2025-09-28 | The only modern `physics_2d` (10 files) and `gizmos`; also the TimeShift game. Docs live in `docs/`. |
 | LettierVulkan | Watermill (public) | main @ 2025-06-18 | 2025-06-18 | An older clone of Watermill `main`, not a separate project. |
 | CrazyTankGame | CrazyTankGame (public) | main @ dfde89a | 2024-09-11 | An old 4-file `physics_2d` (game-specific API), plus `sound_system` (SDL2_mixer). Its bugs are in `BUGS.md`. |
@@ -70,7 +68,7 @@ Starting point for WP3's logging: CrazyTankGame's working tree (uncommitted, 202
 | MachineLearningCPP, shape_analysis_official_repo, MDX_PBD_Extension, MDX_COLLISION_EXTENSION, udp_template | same names | — | — | Use only `Bedrock` (+ JobSystem), in a different folder layout. Optional WP12. |
 | *(GitHub only)* InverseKinematics, SurfaceDeformation, cinpact, vulkan-engine | public | — | 2023–2025 | Not cloned locally. SurfaceDeformation and cinpact have an `engine/physics/Collision` (3D) module; vulkan-engine is the 2023 engine with 3D colliders. |
 
-Lineage: Template (2024) → WebView / CrazyTankGame → Watermill `main` → {Watermill `physics`, VolumetricCloud → MFA_Engine_V.2.0.0 → Splitter}.
+Lineage: Template (2024) → WebView / CrazyTankGame → Watermill `main` → {Watermill `physics`, MFA_Engine_V.2.0.0 (VolumetricCloud) → Splitter}.
 
 ### What only Watermill has (to port in WP4)
 
@@ -94,7 +92,7 @@ Watermill uses `Instantiate` + `Private_…` where Splitter uses `Init` + `Inter
 
 From the CrazyTankGame review (`CrazyTankGame/BUGS.md`), present in almost every copy. Re-verify each one against the unified code before fixing it.
 
-- `MFA_STRING_VA` stack over-read for log messages over 1,023 characters, and `sprintf` overflow risk in `MFA_STRING`/`MFA_APPEND`. Present in every copy; confirmed with ASan.
+- ~~`MFA_STRING_VA` stack over-read for log messages over 1,023 characters, and `sprintf` overflow risk in `MFA_STRING`/`MFA_APPEND`.~~ Fixed by the `std::format` logging switch (cda1381); `tests/bedrock` covers long messages.
 - `ThreadPool`:
   - lost wake-ups (the worker waits using a mutex local to its own loop);
   - `AllThreadsAreIdle` reports idle before queued tasks have run;
@@ -121,12 +119,14 @@ MFA_EngineTemplate/
     job_system/          -> mfa::jobs
     time_system/         -> mfa::time
     entity_system/       -> mfa::entity
-    asset_system/ importer/ render_system/ -> mfa::render  (Vulkan, SDL2, ImGui)
-    shared/              -> mfa::shared
-    gizmos/              -> mfa::gizmos      (WP4)
-    physics_2d/          -> mfa::physics2d   (WP4)
-    webview/             -> mfa::webview     (litehtml)
-    sound_system/        -> mfa::sound       (WP5; SDL2_mixer, off by default)
+    asset_system/        -> mfa::assets
+    importer/            -> mfa::importer
+    render_system/       -> mfa::render      (Vulkan, SDL2, ImGui, ImPlot)
+    shared/              -> mfa::shared      (optional)
+    gizmos/              -> mfa::gizmos      (optional; WP4)
+    physics_2d/          -> mfa::physics2d   (optional; WP4; turns gizmos on)
+    webview/             -> mfa::webview     (optional; litehtml)
+    sound_system/        -> mfa::sound       (optional; WP5; SDL2_mixer)
     libs/                # vendored header libs: glm, imgui, implot, stb, json, tinygltf …
   assets/engine/         # shaders and fonts owned by engine modules, compiled or copied at build time
   submodules/            # SDL2, Vulkan-Headers, Vulkan-Loader (+ SDL2_mixer), fetched on demand
@@ -142,27 +142,57 @@ add_subdirectory(engine)                      # the submodule
 target_link_libraries(MyGame PRIVATE mfa::render mfa::physics2d mfa::gizmos)
 ```
 
-**Assets.** Each module's pipelines load shaders through `Path::Get`. Today every project carries its own copy of the engine's shaders under `assets/shaders`. In WP1, engine shaders move to `assets/engine/` and are compiled at build time (`glslc` is in `/usr/bin`). Engine code resolves them through a second asset root, so a project's own `ASSET_DIR` stays for its own assets.
+Optional modules are on by default only when the engine is the top-level project. A consumer turns on what it needs by setting normal variables before `add_subdirectory(engine)`, for example `set(MFA_ENGINE_WITH_PHYSICS2D ON)`. Each optional module needs `MFA_ENGINE_WITH_RENDER` (on by default).
+
+**Assets (implemented in WP1).** Engine shader sources live in `assets/engine/shaders/` and are compiled with `glslc` at build time (`cmake/MfaShaders.cmake`, `mfa_add_shaders`) into the build folder. Engine pipelines load them with `Path::GetEngine(...)`, which uses the `MFA_ENGINE_ASSET_DIR` define; an `engine_asset_dir.txt` file in the working directory overrides it. A project's own assets stay under its `assets/` and are loaded with `Path::Get(...)` (`MFA_ASSET_DIR`, default `${CMAKE_SOURCE_DIR}/assets`).
 
 ## Work packages
 
 | WP | Title | Depends on | Status | Parallel-safe with |
 |---|---|---|---|---|
 | WP0 | Inventory and this plan | — | **done** | — |
-| WP1 | Engine skeleton in this repo, from Splitter | — | todo | — |
+| WP1 | Engine skeleton in this repo, from Splitter | — | **done** | — |
 | WP2 | Structure docs (README, `docs/STRUCTURE.md`, `AGENTS.md`) | WP1 | todo | WP3–WP6 |
-| WP3 | Fix the known bugs once, with tests; switch logging to C++23 `std::format`/`std::print` | WP1 (g++-14: installed) | todo | WP2, WP5, WP6 |
-| WP4 | Port Watermill engine features | WP1 | todo | WP2, WP5, WP6 (not WP3: both touch `LogicalDevice`) |
-| WP5 | Port `sound_system` from CrazyTankGame | WP1 | todo | WP2–WP4, WP6 |
-| WP6 | Migrate MFA-3D-Splitter | WP1 | todo | WP2–WP5 |
-| WP7 | Migrate VolumetricCloud | WP6 | todo | WP8 |
-| WP8 | Migrate CrazyTankGame | WP4, WP5, WP6 | todo | WP7 |
-| WP9 | Wrap up the Watermill TimeShift game (on its own engine copy) | — | todo | anything |
+| WP3 | Fix the known bugs once, with tests; switch logging to C++23 `std::format`/`std::print` | WP1 (g++-14: installed) | **in progress:** logging done, bug fixes todo | WP2, WP5, WP6 |
+| WP4 | Port Watermill engine features | WP1 | **in progress:** ported, example todo | WP2, WP5, WP6 (not WP3: both touch `LogicalDevice`) |
+| WP5 | Port `sound_system` from CrazyTankGame | WP1 | **in progress:** ported, example todo | WP2–WP4, WP6 |
+| WP6 | Migrate MFA-3D-Splitter | WP1 | **done** | WP2–WP5 |
+| WP7 | Migrate VolumetricCloud (MFA_Engine_V.2.0.0) | WP6 | **done** | WP8 |
+| WP8 | Migrate CrazyTankGame | WP4, WP5, WP6 | **blocked:** waiting for the user's WIP commit | WP7 |
+| WP9 | Wrap up the Watermill TimeShift game (now on the unified engine) | WP11 | todo | anything |
 | WP10 | Harvest Watermill tools into the engine | WP4, WP9 | todo | — |
-| WP11 | Migrate Watermill | WP10 | todo | — |
+| WP11 | Migrate Watermill | WP4 | **done** (moved ahead of WP9/WP10 at the user's request) | — |
 | WP12 | Bedrock-only consumers (optional) | WP3 | todo | anything after WP3 |
 | WP13 | Merge `unified-engine` → default branches, tag the engine `v3.0.0` | WP6–WP8, WP11 | todo | — |
 | WP14 | Blog posts on mohammadfakhreddin.github.io (deferred by the user) | WP13 | later | — |
+
+### Where things are (2026-12-28)
+
+| Repo | Branch | Head | Engine pin | Local worktree |
+|---|---|---|---|---|
+| MFA_EngineTemplate | `unified-engine` | b55a6da | — | the main checkout |
+| MFA-3D-Splitter | `unified-engine` | 58266e4 | b55a6da | `MFA-3D-Splitter-unified` |
+| MFA_Engine_V.2.0.0 (VolumetricCloud) | `unified-engine` | 0b6425b | b55a6da | `VolumetricCloud-unified` |
+| Watermill | `unified-engine` | 9333717 | b55a6da | `Watermill-unified` |
+| CrazyTankGame | — | not started | — | — |
+
+All branches are pushed. Worktree folders are next to the originals under `~/Desktop/Projects`.
+
+### Migration checklist for a project
+
+What the migrated projects needed, in the order that worked:
+
+1. Make a worktree on a `unified-engine` branch. Remove the vendored engine folders, the engine shader folders under `assets/shaders/` (and `ColorUtils.hlsl`), and the SDL2/Vulkan submodules (`git rm`, then delete the leftover empty `submodules/` folder).
+2. `git submodule add -b unified-engine https://github.com/MohammadFakhreddin/MFA_EngineTemplate.git engine`. To save the download, first run `git clone --reference <local engine checkout> --dissociate -b unified-engine <same url> engine`; `submodule add` then stages the existing clone instead of cloning again.
+3. Top-level CMake: C++23, `cmake_minimum_required(VERSION 3.21)`, fetch the `engine` submodule if it's missing, set the `MFA_ENGINE_WITH_*` options the project uses, `add_subdirectory(engine)`, and link `mfa::` targets.
+4. Code changes:
+   - `MFA::` → `mfa::`, and `Instantiate` → `Init` (`LogicalDevice`, `Path`, `SoundSystem`).
+   - `LogicalDevice::Instance->X` and stored device pointers → static `LogicalDevice::X`.
+   - Logging: run `tools/printf_to_format.py` over the sources, then fix what it reports. `MFA_STRING(var, fmt, ...)` becomes `var = mfa::String::Format(...)`.
+   - With GCC, glm swizzles must use the function form: `.xy()` instead of `.xy`.
+   - Watermill-era `MFA_VARIABLE3`/`MFA_VARIABLE2` are the engine's `MFA_VARIABLE4`/`MFA_VARIABLE3`.
+   - `UI::Update()` takes no argument; `UI::Render(recordState, deltaTimeInSec)`.
+5. Build Debug and Release with g++-14 and run every executable for a few seconds with validation layers. Running an app can rewrite tracked `.spv` files of the project's own shaders: restore them before committing.
 
 ### WP1 — Engine skeleton
 
@@ -228,7 +258,7 @@ Steps:
 
 ### WP7 — Migrate VolumetricCloud
 
-Same steps as WP6, from local `MFA_Engine_V.2.0.0` @ `5a9a672`. That folder has 4 uncommitted files of the user's, which is why the work happens in a worktree. Apply the `MFA::` → `mfa::` rename.
+Same steps as WP6. Done from GitHub's `origin/main` @ `06430b5`, because the local folder's main (5a9a672) is 7 commits behind it. That folder has 4 uncommitted files of the user's, which is why the work happens in a worktree.
 
 ### WP8 — Migrate CrazyTankGame
 
@@ -237,15 +267,16 @@ Same steps as WP6, from local `MFA_Engine_V.2.0.0` @ `5a9a672`. That folder has 
 Steps:
 1. Keep the game-specific `Physics2D` (Register/Raycast/MoveAABB API) inside `executables/crazy-tank-game/`. It isn't Watermill's physics.
 2. Decide where CrazyTankGame-only render utilities go: MeshRenderer, MeshInstance, FlatShading/BlinnPhong pipelines, ConsolasFontRenderer, and Line/Point renderers (replaced by gizmos).
-3. Apply the `MFA::` → `mfa::` rename and the `Instantiate`/`Init` renames.
+3. Follow the migration checklist above. The game uses `mfa::sound`.
+4. A Release build of CrazyTankGame fails today at `CrazyTankGameApp.cpp:664`: `idMap += "\n";` sits outside `#ifdef MFA_DEBUG` (since 4e2a83f). Fix it during the migration.
 
 **Done when:** the game builds and is playable.
 
 ### WP9–WP11 — Watermill
 
-- **WP9:** finish the TimeShift game on its current vendored engine. Known state: "Physics is missing some collisions" and "Working on the player class" (2025-09-28).
+- **WP9:** finish the TimeShift game, now on the `unified-engine` branch. Known state: "Physics is missing some collisions" and "Working on the player class" (2025-09-28).
 - **WP10:** move the reusable parts into engine modules: sprite rendering (with the instancing and depth-order fixes from Watermill's TODOs), scene system, resource manager, input.
-- **WP11:** migrate Watermill like WP6.
+- **WP11 (done):** migrated like WP6. Watermill's docs (`ARCHITECTURE`, `ENGINE_SYSTEMS`, `API_REFERENCE`, `SHARED_UTILITIES`, `WEBVIEW_INTEGRATION`) describe the engine; they carry a note about the move and are good material for WP2.
 
 ### WP12 — Bedrock-only consumers (optional)
 
@@ -257,6 +288,14 @@ Merge `unified-engine` into the default branch of every repo, without squashing,
 
 ## Log
 
+- 2026-12-28 — Splitter and MFA_Engine_V.2.0.0 moved to engine b55a6da (58266e4, 0b6425b). Both build in Debug and Release; the Splitter CLI output is unchanged and every app runs without validation errors.
+- 2026-12-28 — WP11 done: Watermill `unified-engine` @ 9333717 uses the engine submodule. TimeShift builds in Debug and Release and runs without validation errors. The engine gained `Math::RightVec2`/`UpVec2`, a `vec2` `MoveTowards` and `JsonUtils::TryGetArray` for it (b55a6da).
+- 2026-12-28 — WP5 ported (0b2a568): `mfa::sound` from CrazyTankGame, with SDL2_mixer as a submodule. Example still to do.
+- 2026-12-28 — WP4 ported (3eb2494, fdb5ceb, 595cc19): deferred command buffer destruction, `Transform::SetGlobalPosition`/`DirtyListener`, `MFA_VARIABLE4`, `mfa::gizmos` and `mfa::physics2d`. The physics example is still to do; Watermill exercises both modules.
+- 2026-12-28 — WP7 done: MFA_Engine_V.2.0.0 (the renamed VolumetricCloud repo) `unified-engine` @ 2fb9ddb.
+- 2026-12-28 — WP6 done: Splitter `unified-engine` @ 68809a0. The CLI split of a two-colour test cube matches the original build.
+- 2026-12-28 — WP3 logging done (cda1381, ad82fe1): `std::format` logging with compile-time checked format strings, `tools/printf_to_format.py` to convert projects, and `tests/bedrock`. GCC 13 is accepted through an `fwrite` fallback for `std::print`.
+- 2026-12-28 — WP1 done (d834bae, 3cbebf9): engine skeleton from Splitter@4795d13. A fresh clone builds the engine and `empty_app` in Debug and Release, and a parent project builds with only `mfa::bedrock` and `mfa::jobs`.
 - 2026-12-28 — GCC 14.3 installed (`/usr/bin/g++-14`); `std::format` and `std::print` checked. WP3 now waits only on WP1. CrazyTankGame's in-progress `std::format` logger builds and passes ASan/UBSan tests with it (see the Toolchain section).
 - 2026-12-28 — Decisions recorded: namespace `mfa`, C++23 with `std::format`/`std::print`, `shared/` → `mfa::shared`, submodule at `engine/`. A GCC 14 install is needed before WP3.
 - 2026-12-28 — WP0 done. Surveyed 14 local copies and the user's GitHub repos (via `gh`), picked the base, and wrote this plan. Bugs found by reviewing CrazyTankGame are in `CrazyTankGame/BUGS.md`.
