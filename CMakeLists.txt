@@ -15,7 +15,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 if(MFA_IS_TOP_LEVEL)
     set_property(GLOBAL PROPERTY USE_FOLDERS ON)
-    set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Generate compile_commands.json for clangd")
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # compile_commands.json for clangd
     if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
         set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
     endif()
@@ -40,16 +40,22 @@ endif()
 option(MFA_ENGINE_WITH_RENDER "Vulkan + SDL2 rendering: mfa::time, entity, assets, importer, render" ON)
 option(MFA_ENGINE_WITH_SHARED "mfa::shared: scene render pass, grid and Blinn-Phong pipelines" ${MFA_IS_TOP_LEVEL})
 option(MFA_ENGINE_WITH_WEBVIEW "mfa::webview: HTML/CSS user interface on litehtml" ${MFA_IS_TOP_LEVEL})
+option(MFA_ENGINE_WITH_GIZMOS "mfa::gizmos: debug lines and points" ${MFA_IS_TOP_LEVEL})
+option(MFA_ENGINE_WITH_PHYSICS2D "mfa::physics2d: 2D bodies and AABB colliders (turns on gizmos)" ${MFA_IS_TOP_LEVEL})
+option(MFA_ENGINE_WITH_SOUND "mfa::sound: sound effects and music with SDL2_mixer" ${MFA_IS_TOP_LEVEL})
 option(MFA_ENGINE_BUILD_EXAMPLES "Build the examples in executables/" ${MFA_IS_TOP_LEVEL})
 option(MFA_ENGINE_BUILD_TESTS "Build the unit tests in tests/" ${MFA_IS_TOP_LEVEL})
-option(MFA_UPDATE_SUBMODULES "Run 'git submodule update --init --recursive' when a needed submodule is missing" ON)
+option(MFA_UPDATE_SUBMODULES "Run git submodule update --init for the needed submodules when one is missing" ON)
 
 # The project's own assets (Path::Get). Engine assets are separate (Path::GetEngine).
 set(MFA_ASSET_DIR "${CMAKE_SOURCE_DIR}/assets" CACHE PATH "Asset folder of the project, used by mfa::Path::Get")
 set(MFA_ENGINE_ASSET_OUTPUT_DIR "${PROJECT_BINARY_DIR}/assets" CACHE PATH
     "Folder the engine's compiled shaders are written to, used by mfa::Path::GetEngine")
 
-foreach(module SHARED WEBVIEW)
+if(MFA_ENGINE_WITH_PHYSICS2D)
+    set(MFA_ENGINE_WITH_GIZMOS ON)
+endif()
+foreach(module SHARED WEBVIEW GIZMOS PHYSICS2D SOUND)
     if(MFA_ENGINE_WITH_${module} AND NOT MFA_ENGINE_WITH_RENDER)
         message(FATAL_ERROR "MFA_ENGINE_WITH_${module} needs MFA_ENGINE_WITH_RENDER")
     endif()
@@ -72,6 +78,10 @@ if(MFA_ENGINE_WITH_RENDER)
         submodules/Vulkan-Headers/CMakeLists.txt
         submodules/Vulkan-Loader/CMakeLists.txt)
 endif()
+if(MFA_ENGINE_WITH_SOUND)
+    list(APPEND MFA_SUBMODULES submodules/SDL2_mixer)
+    list(APPEND MFA_SUBMODULE_MARKERS submodules/SDL2_mixer/CMakeLists.txt)
+endif()
 
 function(mfa_missing_submodules out)
     set(missing "")
@@ -89,7 +99,7 @@ if(missing_submodules AND MFA_UPDATE_SUBMODULES AND EXISTS "${CMAKE_CURRENT_SOUR
     if(GIT_FOUND)
         message(STATUS "MFA engine: fetching submodules (missing: ${missing_submodules})")
         execute_process(
-            COMMAND "${GIT_EXECUTABLE}" submodule update --init --recursive -- ${MFA_SUBMODULES}
+            COMMAND "${GIT_EXECUTABLE}" submodule update --init -- ${MFA_SUBMODULES}
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             RESULT_VARIABLE submodule_result)
         if(NOT submodule_result EQUAL 0)
@@ -100,7 +110,7 @@ if(missing_submodules AND MFA_UPDATE_SUBMODULES AND EXISTS "${CMAKE_CURRENT_SOUR
 endif()
 if(missing_submodules)
     message(FATAL_ERROR "Missing submodules: ${missing_submodules}\n"
-        "Run in ${CMAKE_CURRENT_SOURCE_DIR}: git submodule update --init --recursive -- ${MFA_SUBMODULES}")
+        "Run in ${CMAKE_CURRENT_SOURCE_DIR}: git submodule update --init -- ${MFA_SUBMODULES}")
 endif()
 
 #################################################################################
@@ -139,6 +149,22 @@ if(MFA_ENGINE_WITH_RENDER)
     set(SDL_TEST OFF CACHE BOOL "Build SDL2 tests")
     add_subdirectory(submodules/SDL2 EXCLUDE_FROM_ALL)
 
+    ### SDL2_mixer (WAV, OGG and MP3; the other formats are off to keep the build small)
+    if(MFA_ENGINE_WITH_SOUND)
+        set(SDL2MIXER_INSTALL OFF CACHE BOOL "SDL2_mixer: install")
+        set(SDL2MIXER_SAMPLES OFF CACHE BOOL "SDL2_mixer: samples")
+        set(SDL2MIXER_WAVPACK OFF CACHE BOOL "SDL2_mixer: WavPack")
+        set(SDL2MIXER_OPUS OFF CACHE BOOL "SDL2_mixer: Opus")
+        set(SDL2MIXER_MOD OFF CACHE BOOL "SDL2_mixer: MOD")
+        set(SDL2MIXER_MIDI OFF CACHE BOOL "SDL2_mixer: MIDI")
+        set(SDL2MIXER_FLAC OFF CACHE BOOL "SDL2_mixer: FLAC")
+        set(SDL2MIXER_BUILD_SHARED_LIBS OFF CACHE BOOL "SDL2_mixer: shared library")
+        set(BUILD_SHARED_LIBS_SAVED_ ${BUILD_SHARED_LIBS})
+        set(BUILD_SHARED_LIBS OFF)
+        add_subdirectory(submodules/SDL2_mixer EXCLUDE_FROM_ALL)
+        set(BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS_SAVED_})
+    endif()
+
     ### stb, nlohmann json, tinygltf, tinyobj; ImGui; ImPlot
     add_subdirectory(engine/libs/libconfig EXCLUDE_FROM_ALL)
     add_subdirectory(engine/libs/imgui EXCLUDE_FROM_ALL)
@@ -170,6 +196,15 @@ if(MFA_ENGINE_WITH_SHARED)
 endif()
 if(MFA_ENGINE_WITH_WEBVIEW)
     add_subdirectory(engine/webview)        # mfa::webview
+endif()
+if(MFA_ENGINE_WITH_GIZMOS)
+    add_subdirectory(engine/gizmos)         # mfa::gizmos
+endif()
+if(MFA_ENGINE_WITH_PHYSICS2D)
+    add_subdirectory(engine/physics_2d)     # mfa::physics2d
+endif()
+if(MFA_ENGINE_WITH_SOUND)
+    add_subdirectory(engine/sound_system)   # mfa::sound
 endif()
 
 #################################################################################
