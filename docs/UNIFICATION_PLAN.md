@@ -106,6 +106,7 @@ From the CrazyTankGame review (`CrazyTankGame/BUGS.md`), present in almost every
   - present waits on a semaphore that is signaled only when there is compute work;
   - the debug callback asserts on every message and returns `VK_TRUE`.
 - The glTF importer ignores `byteStride`.
+- `ObserverCamera::Update` warps the mouse only when the window *doesn't* have focus (`windwHasFocus == false`, ObserverCamera.cpp:149); the 2024 code did it when the UI didn't have focus, so the check is inverted.
 - Text rendering, if ConsolasFontRenderer is kept: `TRIANGLE_STRIP` joins neighbouring glyphs with stray triangles, and out-of-range characters read outside the glyph table.
 
 ## Target structure
@@ -158,7 +159,7 @@ Optional modules are on by default only when the engine is the top-level project
 | WP5 | Port `sound_system` from CrazyTankGame | WP1 | **in progress:** ported, example todo | WP2–WP4, WP6 |
 | WP6 | Migrate MFA-3D-Splitter | WP1 | **done** | WP2–WP5 |
 | WP7 | Migrate VolumetricCloud (MFA_Engine_V.2.0.0) | WP6 | **done** | WP8 |
-| WP8 | Migrate CrazyTankGame | WP4, WP5, WP6 | **blocked:** waiting for the user's WIP commit | WP7 |
+| WP8 | Migrate CrazyTankGame | WP4, WP5, WP6 | **done** (follow-ups below) | WP7 |
 | WP9 | Wrap up the Watermill TimeShift game (now on the unified engine) | WP11 | todo | anything |
 | WP10 | Harvest Watermill tools into the engine | WP4, WP9 | todo | — |
 | WP11 | Migrate Watermill | WP4 | **done** (moved ahead of WP9/WP10 at the user's request) | — |
@@ -174,7 +175,7 @@ Optional modules are on by default only when the engine is the top-level project
 | MFA-3D-Splitter | `unified-engine` | 58266e4 | b55a6da | `MFA-3D-Splitter-unified` |
 | MFA_Engine_V.2.0.0 (VolumetricCloud) | `unified-engine` | 0b6425b | b55a6da | `VolumetricCloud-unified` |
 | Watermill | `unified-engine` | 9333717 | b55a6da | `Watermill-unified` |
-| CrazyTankGame | — | not started | — | — |
+| CrazyTankGame | `unified-engine` | 0a4cf24 | ed071a5 | `CrazyTankGame-unified` |
 
 All branches are pushed. Worktree folders are next to the originals under `~/Desktop/Projects`.
 
@@ -262,13 +263,16 @@ Same steps as WP6. Done from GitHub's `origin/main` @ `06430b5`, because the loc
 
 ### WP8 — Migrate CrazyTankGame
 
-- **Precondition:** ask the user to commit their work in progress first: the logging rewrite and the physics and bullet fixes. That WIP changes `engine/bedrock` files, which must move to the engine repo or be dropped.
+- **Done 2026-12-28** from `main` @ dfde89a. The user asked to migrate now and to apply the needed engine-side edits afterward, so their uncommitted work in the `CrazyTankGame` checkout was left out of the branch. Follow-ups:
+  - The user's uncommitted engine-side edits (ThreadPool, LogicalDevice, RenderBackend, importer changes) are to be applied to this repo afterward. Their logging rewrite is already covered by WP3.
+  - The game-side fixes in that uncommitted work (the Physics2D `_itemList` fix and the Bullet `Die()` fix) still need to be carried into `executables/crazy-tank-game` on the branch.
+  - The 2024 render utilities live in `executables/common` (`CrazyTankCommon`) until they move into the engine's shared module.
 
-Steps:
-1. Keep the game-specific `Physics2D` (Register/Raycast/MoveAABB API) inside `executables/crazy-tank-game/`. It isn't Watermill's physics.
-2. Decide where CrazyTankGame-only render utilities go: MeshRenderer, MeshInstance, FlatShading/BlinnPhong pipelines, ConsolasFontRenderer, and Line/Point renderers (replaced by gizmos).
-3. Follow the migration checklist above. The game uses `mfa::sound`.
-4. A Release build of CrazyTankGame fails today at `CrazyTankGameApp.cpp:664`: `idMap += "\n";` sits outside `#ifdef MFA_DEBUG` (since 4e2a83f). Fix it during the migration.
+Steps (as done):
+1. Keep the game-specific `Physics2D` (Register/Raycast/MoveAABB API) inside `executables/crazy-tank-game/physics_2d/`. It isn't Watermill's physics.
+2. CrazyTankGame-only render utilities (MeshRenderer, MeshInstance, the FlatShading, Line, Point and TextOverlay pipelines, ConsolasFontRenderer, and the Line/Point renderers) went to `executables/common/`, with their shaders in the game's `assets/shaders/`. The unused 2024 BlinnPhong pipeline was dropped.
+3. Followed the migration checklist above. Sound stays off: `main` doesn't use the sound system (it lives on the `doing-sound` branch).
+4. Fixed the Release build: `idMap += "\n";` sat outside `#ifdef MFA_DEBUG` (since 4e2a83f).
 
 **Done when:** the game builds and is playable.
 
@@ -288,6 +292,7 @@ Merge `unified-engine` into the default branch of every repo, without squashing,
 
 ## Log
 
+- 2026-12-28 — WP8 done: CrazyTankGame `unified-engine` @ d1da110 (README fix 0a4cf24). CrazyTankGame and MeshViewer build in Debug and Release and render correctly without validation errors; a plain fresh clone configures and fetches only the submodules it needs. The user's uncommitted work was not included (see WP8 follow-ups).
 - 2026-12-28 — WP2 done: new `README.md`, `docs/STRUCTURE.md`, `docs/ADDING_EXAMPLES_AND_TESTS.md` and `AGENTS.md` (the last two adapted from MFA_Engine_V.2.0.0). A throwaway project set up from the README alone (gizmos + physics2d) configured, fetched only the submodules it needs, built and found both asset roots.
 - 2026-12-28 — Splitter and MFA_Engine_V.2.0.0 moved to engine b55a6da (58266e4, 0b6425b). Both build in Debug and Release; the Splitter CLI output is unchanged and every app runs without validation errors.
 - 2026-12-28 — WP11 done: Watermill `unified-engine` @ 9333717 uses the engine submodule. TimeShift builds in Debug and Release and runs without validation errors. The engine gained `Math::RightVec2`/`UpVec2`, a `vec2` `MoveTowards` and `JsonUtils::TryGetArray` for it (b55a6da).
